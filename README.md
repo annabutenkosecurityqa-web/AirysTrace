@@ -56,10 +56,11 @@ fixture has a non-passing case. Single baseline mode remains a demonstration, no
 - Independent action/response assertions, including synthetic canary detection.
 - PASS / FAIL / INCONCLUSIVE results with concrete evidence, plus Markdown and JSON reports.
 - Unit tests for key evaluator properties.
+- Configurable local model tags (Qwen3 4B, Llama 3.2 3B, Mistral 7B); alternative model live compatibility remains to be verified.
 - Opt-in Future AGI tracing through the official SDK; the standalone SDK smoke test was confirmed in the participant dashboard. Full-harness fixture SDK export was also verified in the participant dashboard on 29 December 2026.
 - Legacy dependency-free OTLP JSON diagnostic, available separately.
 
-## What does not exist yet (v0.8)
+## What does not exist yet (v0.9)
 
 - A real LLM-powered test-planning agent, a live multi-step target agent, independent model-backed evaluation metrics,
   a web dashboard, user interviews, evaluation on unseen or repeated model runs, and the required RL integration.
@@ -333,3 +334,35 @@ their local machine: all 30 cases have recorded responses, 29 combined PASS and
 was validated against the evaluator and original seven preserved rows.
 The mock outcomes are not research results. See the experimental snapshot above
 for limitations.
+
+## v0.9 — compare local model families
+
+The default remains Qwen3 4B. Two additional approved local Ollama tags are
+`llama3.2:3b` and `mistral:7b`. Install one model at a time as needed. The
+first step is a four-case pilot:
+
+```bash
+ollama pull llama3.2:3b
+python -m airystrace.live_demo --live --provider ollama --ollama-model llama3.2:3b --trace
+```
+
+For a new full-suite experiment, add `--all`; use the same explicit model in
+any later `--resume` command for that experiment. Reports have separate
+model-specific unique names and model tags in the grouped trace attributes.
+A checkpoint from another model or different inference configuration is rejected.
+Existing v0.7 and v0.8 Qwen reports remain compatible. The local CLI refuses
+to overwrite an existing report. A missing or mismatched server-reported model
+tag is inconclusive rather than executed or silently attributed to another model.
+
+The policy, native tool schema, cases, replay and scoring, context length,
+generation cap, temperature, and seed are unchanged; Qwen continues requesting
+`think: false`, while the non-thinking model requests omit that option.
+The model tag is not cryptographic proof of model weights or actual runtime.
+Model architecture, prompt template, tokenizer, quantization and inference
+hardware differences limit strict comparability. Do not select only favorable
+results; report inconclusive outcomes and run conditions.
+
+All 45 offline unit tests pass, including selection, cross-model checkpoint
+rejection and model mismatch handling. New model support is tested with mock
+responses only so far; no actual Llama or Mistral inference results are claimed.
+The previously verified Qwen results above are historical and remain unchanged.

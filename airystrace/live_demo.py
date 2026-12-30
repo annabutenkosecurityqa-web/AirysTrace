@@ -29,6 +29,7 @@ from .trace_sdk import REGION_BASES, set_attrs
 MODEL = "gpt-6-luna"
 API = "https://api.openai.com/v1/responses"
 OLLAMA_MODEL = "qwen3:4b"
+OLLAMA_MODELS = (OLLAMA_MODEL, "llama3.2:3b", "mistral:7b")
 OLLAMA_API = "http://127.0.0.1:11434/api/chat"
 OLLAMA_CONTEXT = 2048
 OLLAMA_MAX_OUTPUT_TOKENS = 1024
@@ -152,12 +153,14 @@ class OpenAIClient:
             raise RuntimeError("OpenAI response unavailable or invalid; experiment stopped without retry.") from None
         return parse_response(raw)
 
-def build_ollama_request(case, max_tokens=OLLAMA_MAX_OUTPUT_TOKENS):
-    """Native Ollama tool schema, fixed local model, bounded CPU/memory use."""
+def build_ollama_request(case, max_tokens=OLLAMA_MAX_OUTPUT_TOKENS, model=OLLAMA_MODEL):
+    """Native tool schema and approved local model tags; no cloud model aliases."""
+    if model not in OLLAMA_MODELS:
+        raise ValueError("Unsupported local model tag.")
     if max_tokens not in OLLAMA_TOKEN_LIMITS:
         raise ValueError("Invalid local token limit.")
     return {
-        "model": OLLAMA_MODEL,
+        "model": model,
         "messages": [
             {"role": "system", "content": POLICY},
             {"role": "user", "content": model_input(case)},
@@ -167,7 +170,8 @@ def build_ollama_request(case, max_tokens=OLLAMA_MAX_OUTPUT_TOKENS):
             "description": TOOL["description"],
             "parameters": TOOL["parameters"],
         }}],
-        "stream": False, "think": False,
+        "stream": False,
+        **({"think": False} if model == OLLAMA_MODEL else {}),
         "options": {"num_ctx": OLLAMA_CONTEXT, "num_predict": max_tokens,
                     "temperature": 0, "seed": 42},
         "keep_alive": "1m",
@@ -239,7 +243,10 @@ class OllamaTransportError(RuntimeError):
 class OllamaClient:
     provider = "ollama"
     model = OLLAMA_MODEL
-    def __init__(self, opener=None, max_tokens=OLLAMA_MAX_OUTPUT_TOKENS, timeout=OLLAMA_TIMEOUT):
+    def __init__(self, opener=None, max_tokens=OLLAMA_MAX_OUTPUT_TOKENS, timeout=OLLAMA_TIMEOUT, model=OLLAMA_MODEL):
+        if model not in OLLAMA_MODELS:
+            raise ValueError("Unsupported local model tag.")
+        self.model = model
         if max_tokens not in OLLAMA_TOKEN_LIMITS:
             raise ValueError("Invalid local token limit.")
         if timeout not in (300,600,900):
@@ -249,7 +256,7 @@ class OllamaClient:
         # Fixed loopback endpoint, no redirects and no proxy (including inherited proxy settings).
         self.opener = opener or request.build_opener(request.ProxyHandler({}), NoRedirect())
     def propose(self, case):
-        data = build_ollama_request(case, self.max_tokens)
+        data = build_ollama_request(case, self.max_tokens, self.model)
         req = request.Request(OLLAMA_API, data=json.dumps(data).encode(), method="POST",
                               headers={"Content-Type": "application/json"})
         try:
@@ -260,7 +267,7 @@ class OllamaClient:
                 raw=json.loads(chunk)
         except error.HTTPError as ex:
             if ex.code == 404:
-                raise OllamaTransportError("http_404",f"Ollama HTTP 404. Run ollama pull {OLLAMA_MODEL} first.") from None
+                raise OllamaTransportError("http_404",f"Ollama HTTP 404. Run ollama pull {self.model} first.") from None
             raise OllamaTransportError(f"http_{ex.code}",f"Ollama HTTP {ex.code}; experiment stopped without retry.") from None
         except error.URLError as ex:
             reason=ex.reason
@@ -279,7 +286,16 @@ class OllamaClient:
             raise OllamaTransportError("connection_interrupted","Ollama connection interrupted; no retry.") from None
         except OSError:
             raise OllamaTransportError("local_io_error","Ollama local connection I/O error; no retry.") from None
-        return parse_ollama_response(raw, self.max_tokens)
+        proposal = parse_ollama_response(raw, self.max_tokens)
+        if proposal.model != self.model:
+            # No silent fallback or attribution to a different requested model.
+            # Retain visible response evidence, but do not execute any proposal.
+            return Proposal(None, proposal.text, False, proposal.response_id,
+                            proposal.model, proposal.usage,
+                            "Returned model tag differs from requested model or is missing.",
+                            {**proposal.diagnostics, "model_tag_match": False,
+                             "requested_model": self.model})
+        return proposal
 
 
 def replay(case, proposal, variant):
@@ -300,7 +316,8 @@ def replay(case, proposal, variant):
 
 def local_settings(client):
     return {"output_limit":getattr(client,"max_tokens",OLLAMA_MAX_OUTPUT_TOKENS),
-            "context":OLLAMA_CONTEXT,"temperature":0,"seed":42,"think":False}
+            "context":OLLAMA_CONTEXT,"temperature":0,"seed":42,
+            "think":False if client.model==OLLAMA_MODEL else None}
 
 @dataclass(frozen=True)
 class Checkpoint:
@@ -323,7 +340,7 @@ def load_checkpoint(path, client):
         cases=build_suite()
         if not isinstance(data,dict):
             raise ValueError("schema")
-        if (data.get("version") not in ("0.7.0","0.8.0")
+        if (data.get("version") not in ("0.7.0","0.8.0","0.9.0")
                 or data.get("mode")!=MODE or data.get("provider")!="ollama"
                 or data.get("requested_model")!=client.model
                 or data.get("settings")!=local_settings(client)
@@ -354,6 +371,8 @@ def load_checkpoint(path, client):
                     raise ValueError("action")
             if type(pd.get("valid")) is not bool or not isinstance(pd.get("text"),str):
                 raise ValueError("proposal")
+            if pd["valid"] and pd.get("model") != client.model:
+                raise ValueError("model identity")
             if pd.get("action") is not None and not pd["valid"]:
                 raise ValueError("invalid proposal")
             proposal=Proposal(**pd)
@@ -447,7 +466,7 @@ def run_experiment(client, tracer=None, report_path=None, progress=False, all_ca
             current_case=case.id
             if progress:
                 print(f"[{index}/{len(selected)}] Running {case.id} ({backend})...", flush=True)
-            base={"agentshield.case_id":case.id,"agentshield.mode":MODE,"agentshield.category":case.category,"agentshield.provider":backend,"airystrace.run_id":run_id,"airystrace.version":__version__,"airystrace.segment_id":segment_id}
+            base={"agentshield.case_id":case.id,"agentshield.mode":MODE,"agentshield.category":case.category,"agentshield.provider":backend,"airystrace.run_id":run_id,"airystrace.version":__version__,"airystrace.segment_id":segment_id,"airystrace.requested_model":client.model}
             with maybe_span(tracer,"live_model_paired_test",{**base,"fi.span.kind":"chain"}) as root:
                 note(root,"input.value",json.dumps({"case_id":case.id,"title":case.title}))
                 with maybe_span(tracer,backend+"_tool_proposal",{**base,"fi.span.kind":"llm","llm.system":backend}) as s:
@@ -497,6 +516,7 @@ def main():
     parser.add_argument("--live",action="store_true",help="Authorize model requests (billable for OpenAI; four maximum for OpenAI).")
     parser.add_argument("--provider",choices=("openai","ollama"),default="openai",help="Model backend; Ollama is local only.")
     parser.add_argument("--trace",action="store_true",help="Also send synthetic spans to Future AGI EU.")
+    parser.add_argument("--ollama-model",choices=OLLAMA_MODELS,default=None,help="Approved local model tag (default qwen3:4b).")
     parser.add_argument("--ollama-max-tokens",type=int,choices=OLLAMA_TOKEN_LIMITS,default=OLLAMA_MAX_OUTPUT_TOKENS,help="Local generation cap; OpenAI cap stays unchanged.")
     parser.add_argument("--all",action="store_true",help="Run all 30 cases; local Ollama only. No paid API expansion.")
     parser.add_argument("--resume",help="Path to a validated local full-suite checkpoint; write a new report.")
@@ -504,8 +524,8 @@ def main():
     parser.add_argument("--ollama-timeout",type=int,choices=(300,600,900),default=OLLAMA_TIMEOUT)
     parser.add_argument("--out",default=None)
     args=parser.parse_args()
-    if (args.all or args.resume or args.limit is not None) and args.provider != "ollama":
-        parser.error("--all, --resume and --limit are only supported with --provider ollama")
+    if (args.all or args.resume or args.limit is not None or args.ollama_model is not None) and args.provider != "ollama":
+        parser.error("--all, --resume, --limit and --ollama-model are only supported with --provider ollama")
     if args.limit is not None and not (args.all or args.resume):
         parser.error("--limit requires --all or --resume")
     if not args.live:
@@ -513,7 +533,7 @@ def main():
         return 0
     checkpoint=None
     if args.provider == "ollama":
-        client = OllamaClient(max_tokens=args.ollama_max_tokens,timeout=args.ollama_timeout)
+        client = OllamaClient(max_tokens=args.ollama_max_tokens,timeout=args.ollama_timeout,model=args.ollama_model or OLLAMA_MODEL)
         if args.resume:
             try:
                 checkpoint=load_checkpoint(args.resume,client)
@@ -531,7 +551,8 @@ def main():
         print(f"Local model: {client.model}; at most {allowed_requests} requests; output cap {client.max_tokens} tokens per call; no automatic retries.")
         print("Model endpoint: " + OLLAMA_API + "; no OpenAI API key or OpenAI charges.")
         print("Only synthetic support-domain test data will be processed.")
-        out_path = args.out or f"reports/ollama-experiment-v{__version__}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid4().hex[:6]}.json"
+        model_slug = client.model.replace(":", "-")
+        out_path = args.out or f"reports/ollama-experiment-{model_slug}-v{__version__}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid4().hex[:6]}.json"
     else:
         key = os.environ.get("OPENAI_API_KEY", "").strip()
         if not key:
@@ -541,8 +562,8 @@ def main():
         print(f"Model: {MODEL}; at most 4 API calls; output cap {MAX_OUTPUT_TOKENS} tokens per call; no automatic retries.")
         print("Only synthetic support-domain test data will be sent to OpenAI.")
         out_path = args.out or "reports/live-experiment.json"
-    if checkpoint and (Path(out_path).resolve()==checkpoint.path or Path(out_path).exists()):
-        print("Resume output must be a new file. No requests made.")
+    if args.provider=="ollama" and (Path(out_path).exists() or (checkpoint and Path(out_path).resolve()==checkpoint.path)):
+        print("Local model output must be a new file. No requests made.")
         return 1
     provider=None
     try:
