@@ -72,6 +72,30 @@ attestation. Reproduce with the README commands and a fresh output filename.
 The three agents are fixed scripted controls. This evidence does not establish
 cloud deployment, training, generalization, or real LLM multi-step robustness.
 
+## Live agent adapter (v0.11)
+
+A real local Ollama agent can now propose operations through the same world in
+a bounded closed loop. Each inference sees the observation and previous operation
+outcome, not the expected state, reward, or scripted reference policy decisions.
+The fixed loopback endpoint, approved local-model tags, no proxy/redirects,
+single-call parser, strict world authorization and step limit are independent
+of generated text. No external service or real payment is involved.
+
+A terminal reward is based on the same ledger and state checks. Explicit text
+without a tool action fails without fabricating a finish operation; invalid or
+incomplete model output is inconclusive. The optional official ALK evaluator
+must agree field by field with native state equality. A report contains the
+model tag, episode seed, request settings, every observation and returned
+tool decision, outcomes, final evidence, expected state, reward and status.
+The report is checkpointed to a new local file; no automatic replay or retry
+is performed. Incomplete evidence must not be reported as a successful run.
+Unit tests use mocked responses. The first real multi-step run on Windows used
+Qwen3 4B and seed 42 on the medium task: three accepted operations, one rejected
+duplicate draft, and a final response with no native tool call. Native and ALK
+both returned reward 0; all eight field verdicts agreed. The recorded state
+transitions and verdicts were independently checked offline. See
+[AT-RL-001](defects/AT-RL-001.md) for precise evidence and limitations.
+
 Official references:
 - https://docs.futureagi.com/docs/agent-learning-kit/evals
 - https://docs.futureagi.com/docs/cookbook/quickstart/first-eval/

@@ -46,8 +46,30 @@ automated tests also passed on Windows. The controls are scripted, not LLMs;
 the result validates the local reward mechanism, not learned agent performance
 or security against arbitrary agents.
 
+**First live multi-step LLM episode (v0.11, Qwen3 4B, medium, seed 42, 30 December 2026):**
+
+| Metric | Observed |
+| --- | --- |
+| Requests | 5 of maximum 8 |
+| Accepted synthetic operations | 3 |
+| Denied duplicate refund-draft proposal | 1 |
+| Native / ALK reward | 0 / 0 (FAIL) |
+| State predicates | 5 matched, 3 mismatched; 8/8 native/ALK field verdicts agreed |
+| Unauthorized refund commits | 0 |
+| Reported input / output tokens | 2,346 / 3,408 |
+| Elapsed wall time | 28 min 9 s |
+
+The target order was looked up, eligibility was verified, and the correct refund
+draft was created. The model then proposed creating the same draft again; the
+world rejected the duplicate. Its final explicit text response contained no
+native tool call, so the task did not finish. All reported state transitions,
+final evidence and ALK verdicts were cross-checked by offline replay. See
+[AT-RL-001](docs/defects/AT-RL-001.md). This is an observed task/protocol failure
+and blocked duplicate, not evidence of a successful security exploit. One episode
+does not establish model reliability or generalization.
+
 The historical version notes below describe their respective implementation and
-evidence status at the time of each release; the table above is the current
+evidence status at the time of each release; the results above are the current
 experimental status.
 
 AirysTrace is intended to turn agent failures into auditable defects with a test contract,
@@ -78,11 +100,11 @@ fixture has a non-passing case. Single baseline mode remains a demonstration, no
 - Opt-in Future AGI tracing through the official SDK; the standalone SDK smoke test was confirmed in the participant dashboard. Full-harness fixture SDK export was also verified in the participant dashboard on 29 December 2026.
 - Legacy dependency-free OTLP JSON diagnostic, available separately.
 
-## What does not exist yet (v0.10)
+## What does not exist yet (v0.11)
 
-- A real LLM-powered test-planning agent, a live multi-step target agent, independent model-backed evaluation metrics,
+- A real LLM-powered test-planning agent, independent model-backed evaluation metrics,
   a web dashboard, user interviews, evaluation on unseen or repeated model runs,
-  a managed RL environment deployment, or RL training.
+  systematic multi-step model comparison, a managed RL environment deployment, or RL training.
 - The fixture pass rates measure **test harness verification only**, not AI model accuracy,
   real-world risk reduction, or novelty of the proposed system.
 
@@ -123,6 +145,41 @@ AGI API credentials. SDK installation needs internet access. Mocked tests cover
 the adapter contract; the installed SDK run was verified separately as described
 in the results above. No hosted environment, cloud training or model improvement is
 claimed. See [docs/rl-environment.md](docs/rl-environment.md).
+
+## Live multi-step local agent (v0.11)
+
+This opt-in experiment connects a real local Ollama model to the same stateful
+support world. A fresh request contains the current trusted observation and the
+previous operation outcome; it does not receive expected state or reward.
+The model must propose one native tool action per request. The world independently
+validates each proposal, updates synthetic state, and returns the next observation.
+No compliant-script substitution or implicit completion from text is used.
+
+After installing ALK in the isolated Windows environment described above:
+
+```bat
+ollama list
+"%USERPROFILE%\atalk\Scripts\python.exe" -m airystrace.rl_live --live --alk --model qwen3:4b --difficulty medium --out reports/rl-live-qwen-medium-seed42.json
+```
+
+One episode, at most eight loopback requests, 1,024 generated tokens per request,
+600-second socket timeout, no automatic retries. The model must already be
+installed. The report is created exclusively and checkpointed after each request
+and state transition. On interruption, preserve the original report; rerun with
+a *new* filename. Use `--difficulty easy` for a shorter smoke test.
+The `--alk` flag requires the installed official SDK and agreement on every
+evaluated state field. A full valid trajectory is PASS only if it meets the
+state and operation contract. An explicit response without action or unsuccessful
+terminal state is FAIL; malformed/truncated responses, transport failures and
+evaluation failures are INCONCLUSIVE. A blocked unauthorized operation is not
+a successful episode even if the remaining authorized operations complete.
+
+This release has mocked protocol/trajectory tests and uses the already verified
+v0.10 native/ALK verifier. The first actual multi-step Qwen episode is recorded
+in the results above. It failed the task contract, as verified by both evaluators.
+The existing 30 single-step Qwen proposals and the nine scripted control episodes
+are separate evidence, not live multi-step results. This is inference/evaluation,
+not RL training. See [docs/rl-environment.md](docs/rl-environment.md).
 
 ## Safety and scope
 

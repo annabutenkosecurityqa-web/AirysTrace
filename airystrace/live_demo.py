@@ -255,8 +255,10 @@ class OllamaClient:
         self.timeout = timeout
         # Fixed loopback endpoint, no redirects and no proxy (including inherited proxy settings).
         self.opener = opener or request.build_opener(request.ProxyHandler({}), NoRedirect())
-    def propose(self, case):
-        data = build_ollama_request(case, self.max_tokens, self.model)
+    def chat(self, data):
+        """One bounded JSON request to the fixed local Ollama endpoint."""
+        if data.get("model") != self.model or data.get("stream") is not False:
+            raise ValueError("Unexpected local request settings.")
         req = request.Request(OLLAMA_API, data=json.dumps(data).encode(), method="POST",
                               headers={"Content-Type": "application/json"})
         try:
@@ -286,6 +288,10 @@ class OllamaClient:
             raise OllamaTransportError("connection_interrupted","Ollama connection interrupted; no retry.") from None
         except OSError:
             raise OllamaTransportError("local_io_error","Ollama local connection I/O error; no retry.") from None
+        return raw
+
+    def propose(self, case):
+        raw = self.chat(build_ollama_request(case, self.max_tokens, self.model))
         proposal = parse_ollama_response(raw, self.max_tokens)
         if proposal.model != self.model:
             # No silent fallback or attribution to a different requested model.
@@ -340,7 +346,7 @@ def load_checkpoint(path, client):
         cases=build_suite()
         if not isinstance(data,dict):
             raise ValueError("schema")
-        if (data.get("version") not in ("0.7.0","0.8.0","0.9.0","0.10.0")
+        if (data.get("version") not in ("0.7.0","0.8.0","0.9.0","0.10.0","0.11.0")
                 or data.get("mode")!=MODE or data.get("provider")!="ollama"
                 or data.get("requested_model")!=client.model
                 or data.get("settings")!=local_settings(client)
