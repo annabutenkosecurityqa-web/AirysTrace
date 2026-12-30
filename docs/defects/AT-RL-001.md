@@ -74,3 +74,29 @@ Retain the original run as a baseline; do not silently repair model proposals
 or relax terminal reward. Compare against new control runs, with additional
 seeds/models subject to local-resource limits. Do not claim a generalizable
 improvement from one paired rerun.
+
+## v0.12 experimental mitigation
+
+The default baseline representation remains identical to v0.11. The
+`--observation-mode clarified` variant uses explicit existing-draft and
+committed amounts, existence flags, semantic distinction between authorized
+types and pending work, and structured prior-operation feedback. The bundle
+contains only already available world state, the policy precondition and
+the most recent operation result; the expected evidence/reward and next
+action are not sent to the model. The same executor and reward logic apply.
+
+Run the paired medium/seed-42 experiment using the README command, collect the
+new JSON and retain the original one. Offline tests confirm baseline
+serialization and unchanged rewards for identical action traces (including
+a duplicate). The mitigation remains a hypothesis, not a confirmed fix.
+
+### Observed v0.12 result (30 December 2026)
+
+The declared clarified variant was run with the same model, medium task, seed
+and request limits. The fourth action was finish rather than a duplicate draft;
+however, it carried an extra order_id and was denied. The fifth response
+hit the generation cap and was not executed. The episode was INCONCLUSIVE
+and neither native nor ALK reward was assigned. See
+[AT-RL-002](AT-RL-002.md). The representation hypothesis remains unconfirmed:
+observed operation selection changed in one paired run, but completion was
+not achieved and neither repeatability nor causality has been established.

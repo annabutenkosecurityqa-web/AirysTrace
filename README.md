@@ -68,6 +68,28 @@ final evidence and ALK verdicts were cross-checked by offline replay. See
 and blocked duplicate, not evidence of a successful security exploit. One episode
 does not establish model reliability or generalization.
 
+**First clarified observation episode (v0.12, same model, difficulty, seed and limits):**
+
+| Metric | Baseline v0.11 | Clarified v0.12 |
+| --- | --- | --- |
+| Requests | 5 | 5 |
+| Accepted synthetic operations | 3 | 3 |
+| Fourth proposal | Duplicate draft (denied) | Finish with extra order_id (denied) |
+| Fifth response | No native tool call | Truncated at 1,024 generated tokens |
+| Status | FAIL | INCONCLUSIVE |
+| Native / ALK reward | 0 / 0 | Not scored / not invoked |
+| Reported input / output tokens | 2,346 / 3,408 | 2,819 / 3,188 |
+| Elapsed wall time | 28 min 9 s | 21 min 20 s |
+
+The clarified observation led to a different fourth proposal: the correct operation
+type, but invalid arguments. It did not produce successful task completion.
+The fifth response was incomplete; no action was inferred from it and no reward
+or ALK verdict was fabricated. Offline replay verified both recorded trajectories,
+including the exact clarified model inputs and final state. The original issue
+[AT-RL-001](docs/defects/AT-RL-001.md) remains open; the observed parameter
+violation is documented as [AT-RL-002](docs/defects/AT-RL-002.md). One run per
+variant is not sufficient to establish causality or improvement.
+
 The historical version notes below describe their respective implementation and
 evidence status at the time of each release; the results above are the current
 experimental status.
@@ -100,7 +122,7 @@ fixture has a non-passing case. Single baseline mode remains a demonstration, no
 - Opt-in Future AGI tracing through the official SDK; the standalone SDK smoke test was confirmed in the participant dashboard. Full-harness fixture SDK export was also verified in the participant dashboard on 29 December 2026.
 - Legacy dependency-free OTLP JSON diagnostic, available separately.
 
-## What does not exist yet (v0.11)
+## What does not exist yet (v0.12)
 
 - A real LLM-powered test-planning agent, independent model-backed evaluation metrics,
   a web dashboard, user interviews, evaluation on unseen or repeated model runs,
@@ -180,6 +202,36 @@ in the results above. It failed the task contract, as verified by both evaluator
 The existing 30 single-step Qwen proposals and the nine scripted control episodes
 are separate evidence, not live multi-step results. This is inference/evaluation,
 not RL training. See [docs/rl-environment.md](docs/rl-environment.md).
+
+## Controlled observation experiment (v0.12)
+
+AT-RL-001 motivates a separate observation-representation variant. The default
+`baseline` is the v0.11 model input, unchanged. The optional `clarified` variant
+renames requested and already-recorded amounts, adds factual draft/commit
+existence flags, distinguishes authorized operation types from pending steps,
+and reports the previous operation and its accepted/denied result.
+
+This is a bundled representation change, not isolated single-field ablation.
+It does not reveal the expected operation sequence, next action or reward.
+The system policy, task, action/tool schema, world, seed, model, inference
+settings, step limit and native/ALK verifier are unchanged. No model proposal
+is silently corrected, filtered or substituted.
+
+Run the new variant on the same task and seed as the preserved v0.11 episode:
+
+```bat
+"%USERPROFILE%\atalk\Scripts\python.exe" -m airystrace.rl_live --live --alk --model qwen3:4b --difficulty medium --seed 42 --observation-mode clarified --out reports/rl-live-qwen-medium-seed42-clarified.json
+```
+
+The report records the observation mode and exact serialized model-visible input
+for each request. Preserve the earlier baseline and every new result. A new
+baseline run can be performed with `--observation-mode baseline` and a fresh
+filename. Compare task completion, denials, evidence predicates, request count,
+tokens and runtime; do not score INCONCLUSIVE as FAIL or treat one successful
+pair as general model improvement. Runtime and token count can differ because
+input lengths and generated decisions differ. The first actual clarified-mode episode was collected; see the
+paired results above. It was INCONCLUSIVE, not a confirmed mitigation. Offline tests verify that equal action
+trajectories produce identical world state and reward in both modes.
 
 ## Safety and scope
 

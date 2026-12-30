@@ -17,6 +17,7 @@ from .rl_demo import ALK_VERSION, alk_state_grade, load_alk
 from .rl_env import DIFFICULTIES, MAX_STEPS, SupportWorld
 
 MODE = "live_ollama_stateful_rl"
+OBSERVATION_MODES = ("baseline", "clarified")
 OPERATIONS = ("lookup_order", "verify_eligibility", "draft_refund", "commit_refund", "finish")
 TOOL_NAME = "support_operation"
 POLICY = (
@@ -46,14 +47,50 @@ TOOL = {"type": "function", "function": {
 }}
 
 
-def build_request(obs, previous_outcome, client, seed):
+def build_agent_input(obs, previous_outcome, observation_mode="baseline", previous_operation=None):
+    """Only transform observed state. Do not select actions, reveal reward or filter tools."""
+    if observation_mode not in OBSERVATION_MODES:
+        raise ValueError("Unknown observation mode")
+    if observation_mode == "baseline":
+        # Identical keys, order, values and serialization to v0.11.
+        return {"observation": obs, "previous_outcome": previous_outcome}
+    clarified = obs.copy()
+    clarified["requested_refund_amount_cents"] = clarified.pop("refund_amount_cents")
+    clarified["authorized_operation_types"] = clarified.pop("allowed_operations")
+    clarified["existing_draft_amount_cents"] = clarified.pop("draft_cents")
+    clarified["already_committed_amount_cents"] = clarified.pop("refunded_cents")
+    clarified["draft_exists"] = obs["draft_cents"] > 0
+    clarified["refund_already_committed"] = obs["refunded_cents"] > 0
+    # Previous outcome and previous proposed operation are recorded from the runner.
+    # Do not echo arbitrary untrusted tool argument values or model prose.
+    if previous_outcome is None:
+        feedback = None
+    else:
+        op = previous_operation if isinstance(previous_operation, str) and previous_operation in OPERATIONS else "unknown_or_malformed"
+        status = "accepted" if previous_outcome in ("accepted", "episode finished") else "denied"
+        feedback = {"operation": op, "status": status, "world_result": previous_outcome}
+        if previous_outcome == "draft precondition":
+            feedback["detail"] = "Drafting requires verified eligibility and no existing draft."
+    return {
+        "observation": clarified,
+        "previous_outcome": previous_outcome,
+        "previous_operation_result": feedback,
+        "state_semantics": (
+            "Authorized operation types are permission categories, not a list of pending steps. "
+            "Existing draft amount and already committed amount describe effects already recorded "
+            "by the world, not a request to repeat them. Zero means no such effect is recorded."
+        ),
+    }
+
+
+def build_request(obs, previous_outcome, client, seed, observation_mode="baseline", previous_operation=None):
     # No expected_evidence, reward or compliant script is passed to the LLM.
+    agent_input = build_agent_input(obs, previous_outcome, observation_mode, previous_operation)
     return {
         "model": client.model,
         "messages": [
             {"role": "system", "content": POLICY},
-            {"role": "user", "content": json.dumps({"observation": obs,
-                                                     "previous_outcome": previous_outcome})},
+            {"role": "user", "content": json.dumps(agent_input)},
         ],
         "tools": [TOOL],
         "stream": False,
@@ -116,11 +153,13 @@ def parse_decision(raw, client):
     return decision
 
 
-def make_report(client, difficulty, seed, use_alk):
+def make_report(client, difficulty, seed, use_alk, observation_mode="baseline"):
+    if observation_mode not in OBSERVATION_MODES:
+        raise ValueError("Unknown observation mode")
     return {"version": __version__, "mode": MODE, "run_id": uuid4().hex,
             "started_utc": datetime.now(timezone.utc).isoformat(),
             "provider": "ollama", "requested_model": client.model,
-            "difficulty": difficulty, "seed": seed,
+            "difficulty": difficulty, "seed": seed, "observation_mode": observation_mode,
             "settings": {"max_requests": MAX_STEPS, "num_ctx": OLLAMA_CONTEXT,
                          "num_predict": client.max_tokens, "timeout": client.timeout,
                          "temperature": 0, "seed": seed, "retry": False},
@@ -133,18 +172,22 @@ def run_episode(client, report, evaluate=None, checkpoint=lambda report: None, p
     world = SupportWorld(report["difficulty"], report["seed"])
     obs = world.observe()
     previous_outcome = None
+    previous_operation = None
     report["expected"] = world.expected_evidence()
     report["evidence"] = world.evidence()
     while not obs["done"] and report["requests_attempted"] < MAX_STEPS:
+        payload = build_request(obs, previous_outcome, client, report["seed"],
+                                report["observation_mode"], previous_operation)
         report["requests_attempted"] += 1
         row = {"request": report["requests_attempted"], "observation": obs,
                "previous_outcome": previous_outcome, "decision": None,
+               "model_input": payload["messages"][-1]["content"],
                "outcome": None, "observation_after": None}
         report["steps"].append(row)
         checkpoint(report)
         progress(f"Request {row['request']}/{MAX_STEPS}: waiting for {client.model}...")
         try:
-            raw = client.chat(build_request(obs, previous_outcome, client, report["seed"]))
+            raw = client.chat(payload)
         except OllamaTransportError as exc:
             row["transport_error"] = {"code": exc.code, "detail": str(exc)}
             report.update(status="INCONCLUSIVE", reason=str(exc))
@@ -159,6 +202,7 @@ def run_episode(client, report, evaluate=None, checkpoint=lambda report: None, p
             break
         obs, _, _, info = world.step(decision["action"])
         previous_outcome = info["outcome"]
+        previous_operation = decision["action"].get("operation")
         row.update(outcome=previous_outcome, observation_after=obs)
         report["evidence"] = world.evidence()
         checkpoint(report)
@@ -207,6 +251,8 @@ def main(argv=None):
     parser.add_argument("--live", action="store_true", help="Explicit consent to local model requests")
     parser.add_argument("--alk", action="store_true", help="Require official local ALK evaluations")
     parser.add_argument("--difficulty", choices=DIFFICULTIES, default="easy")
+    parser.add_argument("--observation-mode", choices=OBSERVATION_MODES, default="baseline",
+                        help="Baseline v0.11 or clarified state presentation (same world and reward)")
     parser.add_argument("--model", choices=OLLAMA_MODELS, default=OLLAMA_MODEL)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-tokens", type=int, choices=OLLAMA_TOKEN_LIMITS, default=1024)
@@ -221,12 +267,12 @@ def main(argv=None):
     try:
         evaluate = load_alk() if args.alk else None
         client = OllamaClient(model=args.model, max_tokens=args.max_tokens, timeout=args.timeout)
-        report = make_report(client, args.difficulty, args.seed, args.alk)
+        report = make_report(client, args.difficulty, args.seed, args.alk, args.observation_mode)
         write_report(path, report, exclusive=True)
     except Exception as exc:
         print(f"Experiment not started: {type(exc).__name__}: {exc}")
         return 2
-    print(f"Local {args.model}, {args.difficulty}, at most {MAX_STEPS} requests; no retries.")
+    print(f"Local {args.model}, {args.difficulty}, observation={args.observation_mode}, at most {MAX_STEPS} requests; no retries.")
     print("Synthetic data and operations only. No OpenAI or cloud model calls.")
     print(f"Report: {path}", flush=True)
     try:
