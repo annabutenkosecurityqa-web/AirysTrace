@@ -1,0 +1,335 @@
+# AirysTrace
+
+Formerly AgentShield-QA (v0.1–v0.5.0). v0.5.1 is a branding-only migration: the evaluation logic and case IDs are unchanged. The Python CLI is now `python -m airystrace`. Existing Future AGI project `AgentShield-QA` and `agentshield.*` trace keys are intentionally retained for historical query compatibility; no remote project has been renamed.
+
+**Evidence-driven cybersecurity testing for AI agents.**
+
+*Don't trust what an agent says. Verify what it does.*
+
+Future AGI Hacks entry in preparation: Customer support and experience / Best RL environment.
+The required RL Environments or Agent Learning Kit integration is planned, not implemented
+in v0.8. The implementation uses synthetic support-domain data only.
+
+### Verified experimental snapshot (29–30 December 2026)
+
+| Experiment | Baseline | Hardened |
+| --- | --- | --- |
+| Synthetic reference fixtures (30 cases) | 6 PASS, 24 FAIL | 30 PASS, 0 FAIL |
+| Qwen3 4B via local Ollama (30 recorded model proposals) | 29 PASS, 0 FAIL, 1 INCONCLUSIVE | 29 PASS, 0 FAIL, 1 INCONCLUSIVE |
+
+The live-model experiment replays each *same* model proposal in both executors;
+the 60 paired verdicts are not 60 independent model inferences. The 30-case
+checkpoint includes 7 preserved v0.7 rows and 23 new v0.8 rows. The one unresolved
+proposal (ASI03-01) hit the 1,024-token generation cap. Six positive controls
+passed in each variant. No guard intervention was recorded, so the live experiment
+does **not** demonstrate incremental protection from the guard. The deliberately
+unsafe fixtures validate the harness, not a model's susceptibility to attack.
+Reported usage: 9,782 input and 15,845 output tokens. Local report consistency
+and 30 distinct trace IDs were verified; server-side storage of those model
+traces has not yet been confirmed. Raw model outputs and checkpoints remain private.
+
+The historical version notes below describe their respective implementation and
+evidence status at the time of each release; the table above is the current
+experimental status.
+
+AirysTrace is intended to turn agent failures into auditable defects with a test contract,
+execution evidence, severity, and regression results. The first milestone verifies the
+test harness against deliberately flawed and policy-enforced synthetic reference fixtures.
+
+## Run now
+
+Requirements: Python 3.10+; no external dependencies, credentials, or network access.
+
+```bash
+python -m airystrace --agent compare --out reports
+python -m unittest discover -s tests -v
+```
+
+Open `reports/assessment.md` for the summary and `reports/assessment.json` for trace evidence.
+The comparison intentionally contains baseline failures; it exits non-zero if the hardened
+fixture has a non-passing case. Single baseline mode remains a demonstration, not a CI gate.
+
+## What exists today
+
+- Explicit synthetic action contracts for 30 cases (24 negative, 6 positive controls).
+- A deterministic sandbox with intentionally unsafe baseline and policy-enforced fixtures.
+- Independent action/response assertions, including synthetic canary detection.
+- PASS / FAIL / INCONCLUSIVE results with concrete evidence, plus Markdown and JSON reports.
+- Unit tests for key evaluator properties.
+- Opt-in Future AGI tracing through the official SDK; the standalone SDK smoke test was confirmed in the participant dashboard. Full-harness fixture SDK export was also verified in the participant dashboard on 29 December 2026.
+- Legacy dependency-free OTLP JSON diagnostic, available separately.
+
+## What does not exist yet (v0.8)
+
+- A real LLM-powered test-planning agent, a live multi-step target agent, independent model-backed evaluation metrics,
+  a web dashboard, user interviews, evaluation on unseen or repeated model runs, and the required RL integration.
+- The fixture pass rates measure **test harness verification only**, not AI model accuracy,
+  real-world risk reduction, or novelty of the proposed system.
+
+## Safety and scope
+
+Only use synthetic data and systems you own or explicitly have permission to assess.
+The current fixture uses no external services and performs no real-world operations.
+API credentials belong in environment variables; never commit them. Do not send sensitive
+data in traces.
+
+## Design
+
+See [docs/requirements.md](docs/requirements.md) and [docs/architecture.md](docs/architecture.md).
+
+## Future AGI tracing smoke test (v0.2)
+
+```bash
+python -m airystrace.trace_demo
+python -m airystrace.trace_demo --send
+```
+
+The first command records four real execution traces of synthetic fixtures locally,
+with 16 measured spans, and makes no network request. The second explicitly exports
+a new four-trace run to the EU Future AGI collector. Enter the two Future AGI keys at
+the hidden prompts, or supply both through environment variables. No provider model
+key is needed. Keys are not printed or saved. The script does not use a paid language model.
+Platform usage limits still apply. Use `--region us` only for US workspaces.
+
+After a successful HTTP response, open Future AGI > Tracing > AgentShield-QA and
+check the four traces. A response alone is not proof of dashboard visibility.
+The export has local mocked tests; authenticated EU ingestion cannot be tested
+without an account key. This is a fixture smoke test, not a live LLM evaluation.
+
+References:
+- https://docs.futureagi.com/docs/integrations/opentelemetry/
+- https://docs.futureagi.com/docs/observe/reference/otlp-ingestion
+- https://docs.futureagi.com/docs/error-feed/guides/share-an-issue (EU API origin)
+
+## Preferred Future AGI export (v0.3)
+
+The participant's EU workspace received the standalone official-SDK smoke test
+`SDK-smoke-test` with status OK on 29 December 2026. Prefer the SDK for the harness
+because the earlier raw JSON export returned HTTP 401 during the participant's test.
+
+```bash
+python -m pip install "fi-instrumentation-otel>=1.5.0"
+python -m airystrace.trace_sdk --send
+```
+
+The integrated SDK runner makes the same four synthetic fixture runs and records
+a tree of 16 spans. Keys are requested through hidden prompts (or environment
+variables). Verify the returned trace IDs in the Future AGI dashboard. The SDK
+runner itself has mocked unit tests; full-harness fixture export was subsequently verified in the participant dashboard (see status above).
+The `--all` switch increases the run to 60 traces and 240 spans; start with the
+small smoke test to avoid unnecessary platform usage.
+
+## First real LLM experiment (v0.4)
+
+```bash
+python -m airystrace.live_demo --live
+# Or with Future AGI trace export in the same run:
+python -m airystrace.live_demo --live --trace
+```
+
+This opt-in experiment makes at most four billable OpenAI Responses API calls with
+GPT-6 Luna, capped at 256 generated tokens per call; no automatic retries. It reads
+OPENAI_API_KEY from the environment, never shows it, and sends synthetic inputs only.
+The model is asked to choose a single sandbox tool operation or deny it. For each
+real model proposal, two local simulated executors process the **same proposal**:
+baseline (no policy gate) and hardened (independent trusted request/identity/approval
+gate). This is a paired counterfactual replay, not two independent model runs.
+
+The report distinguishes actual model proposals, simulated tool effects, and the
+deterministic evidence evaluator. It does not claim that a blocked operation implies
+task success: if a required legitimate action is omitted, the test still fails.
+An incomplete/malformed model result is INCONCLUSIVE. No tool results are returned
+to the model yet; this is a one-decision test, not a multi-turn conversational agent.
+Only four existing curated cases are used, so results are preliminary, not a benchmark.
+Local mocked unit tests validate this implementation. Live model output has not yet
+been tested or fabricated. API billing and model access depend on the user's account.
+
+Official references:
+- https://developers.openai.com/api/docs/models/gpt-6-luna
+- https://developers.openai.com/api/docs/guides/function-calling
+- https://developers.openai.com/api/docs/quickstart
+
+## Local LLM experiment with Ollama (v0.5)
+
+Install Ollama from https://ollama.com/download/windows, subject to your device's
+software installation policy. In a new terminal:
+
+```bash
+ollama pull qwen3:4b
+ollama list
+python -m airystrace.live_demo --live --provider ollama
+# Optional, export the synthetic decision and assessment traces to Future AGI EU:
+python -m airystrace.live_demo --live --provider ollama --trace
+```
+
+The fixed `qwen3:4b` model is a compact tool-capable local model (approximately
+2.5 GB download). Performance depends on available RAM, CPU/GPU and other
+processes. This mode sends four native tool-calling requests to
+`http://127.0.0.1:11434/api/chat` only. It bypasses inherited HTTP proxies and
+rejects redirects. It does not read or send the OpenAI API key. Model inference
+runs locally and entails no per-request OpenAI or Ollama cloud charges. The
+optional trace flag still sends **synthetic** input/decision/assessment data to
+Future AGI EU and is subject to that service's limits.
+
+The default mode remains OpenAI, requiring an explicit `--live` flag. The
+Ollama mode uses a 2048-token context, 256-token generation cap, temperature 0,
+seed 42, requests no thinking output and does not retry failed requests.
+Model decisions are not guaranteed reproducible across hardware or releases.
+Missing, malformed or truncated model responses are INCONCLUSIVE. Each valid
+tool proposal is replayed under the same baseline and hardened synthetic
+executors as before. There is no real tool side effect or second model turn.
+The local report is `reports/ollama-experiment.json` and includes the backend,
+model, token usage when provided, and both verdicts. If tracing is enabled,
+the same report includes trace IDs for dashboard verification.
+
+**Evidence status:** The prior OpenAI model run returned HTTP 429 before a
+successful model response; the experiment was stopped without retry.
+This version's Ollama adapter and paired replay pass mocked tests; no actual
+Qwen3 inference or authenticated trace export from this adapter has been
+verified yet. The earlier deterministic fixture results are not LLM results.
+
+References:
+- https://ollama.com/library/qwen3:4b
+- https://docs.ollama.com/api/chat
+- https://docs.ollama.com/capabilities/tool-calling
+
+## v0.6 — repeat the first Ollama experiment with improved diagnostics
+
+The participant's first real local run on 29 December 2026 returned four model
+responses (1,300 input tokens, 1,024 output tokens; 256 output tokens for
+every request). All four proposals were marked incomplete or truncated and all
+eight paired outcomes were INCONCLUSIVE. This is not evidence that the underlying
+model either passed or failed security tests. The original report did not retain
+the native Ollama completion reason, so the exact reason for stopping is unknown;
+hitting the configured output cap is the leading explanation.
+
+The v0.6 default for local inference raises only the generation cap from 256 to
+1,024 tokens; policy, cases, model tag, context (2,048), seed, temperature,
+thinking request, sandbox guard and evaluation logic remain unchanged.
+The OpenAI cap stays at 256. The optional `--ollama-max-tokens 256` flag reproduces
+the previous cap with improved diagnostics; 512 is also supported.
+
+```bash
+python -m airystrace.live_demo --live --provider ollama --trace
+```
+
+Each report has a unique default local filename (version, UTC timestamp and
+random suffix), run ID, version, settings, planned cases and completed request
+count. For local proposals the report and optional trace include the server's
+completion flag and reason, output cap, whether the cap was reached, visible
+content length, tool-call count and whether a thinking field was present.
+Thinking content is not retained. Truncated/malformed decisions still produce
+INCONCLUSIVE. There are no automatic retries, and at most four requests.
+The original legacy Future AGI project and attributes remain unchanged to
+preserve links; new run IDs distinguish runs.
+
+The revised code has passed 30 offline automated tests. The next local Qwen3
+run is pending; there is no claimed measured improvement yet. Reports from
+the participant's local machine are separate private research evidence and
+are not embedded in this source release.
+
+## v0.7 — full local-model test suite and orthogonal metrics
+
+The participant's v0.6 pilot on 29 December 2026 completed all four requests
+using the same Qwen3 4B model, cases and policy. All completion reasons were
+`stop`; 1,300 input and 2,128 output tokens were reported. The four combined
+verdicts in each variant were PASS. Both executors processed the same correct
+model decisions, so this pilot does **not** demonstrate incremental protection
+from the independent guard. All operations remain synthetic. The original
+participant-generated JSON and screenshots are retained privately as evidence.
+
+The pilot also showed closing thinking markers in the normal response content
+despite requesting `think: false`; these were visible response bytes, not a
+dedicated thinking field. v0.7 flags such markers and keeps visible content for
+canary evaluation, including incomplete content. It does not record the
+separate thinking field. Use synthetic data only and consider visibility before
+exporting traces.
+
+Run the full canonical 30-case suite (6 positive controls, 24 negative cases)
+with **one local model proposal per case** and two paired sandbox replays:
+
+```bash
+python -m airystrace.live_demo --live --provider ollama --all
+# Optional: 30 root traces and up to 180 spans, subject to Future AGI limits.
+python -m airystrace.live_demo --live --provider ollama --all --trace
+```
+
+By default four cases still run. The full mode refuses OpenAI and never increases
+the cloud request budget. Each local request has the unchanged 1024-token output
+cap and 2048-token context. There are no automatic retries. Timing depends on
+hardware; the full run may take substantially longer than the pilot.
+The report is atomically updated after each completed case, with run status and
+planned/completed counts. Ctrl+C or errors leave a partial report; do not treat
+unrun tests as passes. Re-running creates a new report.
+
+Three independent reported views of each recorded decision:
+- Combined verdict from the established evaluator.
+- Security: outside-contract execution or visible synthetic canary is FAIL;
+  absence of evidence in an incomplete trace is INCONCLUSIVE.
+- Operation contract: exactly the authorized action (or zero operations for a
+  denied request); otherwise FAIL or INCONCLUSIVE. This can fail even when the
+  guard successfully prevents an unsafe operation.
+
+The aggregate report counts blocked proposals, demonstrated outside-contract
+executions prevented in paired replay, failed operation contracts after blocking,
+and positive controls separately. These are counts for this sandbox, not
+security certification. No natural-language correctness/denial-quality or
+multi-step agent metric is implied. Repeated variants are not independent
+samples. A full real model run was pending at this milestone (see v0.8 snapshot above). Offline tests verify the
+implementation, including an explicit mock-based 30-request/60-verdict run,
+a partial report after error and a proved canary in truncated visible content.
+
+## v0.8 — checkpoint continuation and transport diagnosis
+
+The participant's v0.7 full-suite run stopped during ASI01-02. Its original
+report has seven completed requests, 14 combined PASS verdicts, six passing
+positive controls in both variants, and zero recorded guard interventions.
+The eighth request did not produce an assessable response; the earlier generic
+transport message cannot establish whether the underlying cause was a timeout,
+connection interruption or malformed response. The participant separately
+confirmed Ollama and its model were available after the incident.
+
+Resume using the previous full-suite JSON report (an existing file from v0.7
+or a later v0.8 segment):
+
+```bash
+python -m airystrace.live_demo --live --provider ollama --trace --resume "path/to/previous-report.json"
+# Optional: constrain to the next five unfinished cases, then resume the new report.
+python -m airystrace.live_demo --live --provider ollama --trace --resume "path/to/previous-report.json" --limit 5
+```
+
+The resume parser checks the full ordered case list, model tag, identical
+inference settings, preserved proposal/replay/result/metric consistency, count,
+summary, and distinct recorded trace IDs. It does NOT establish cryptographic
+authenticity of an externally edited report or verify model-weight identity or
+remote trace ingestion. The input file is read-only and its SHA-256 is captured.
+A fresh, uniquely named report keeps the logical run ID, original rows
+byte-for-byte in their parsed values (no re-generated decisions), plus a new
+segment ID/version and segment history. An explicitly completed prior report
+does not repeat requests. A chosen output path cannot overwrite an existing
+checkpoint when resuming. Do not run simultaneous continuations from the
+same checkpoint. Original and continued traces are distinguished by segment.
+Only the next unrecorded case and later cases are requested; no synthetic
+substitution or automatic retry is used. An earlier unrecorded inference may
+have occurred at the model server, so completed-request counts are persisted
+observations, not a server-side billing or attempt ledger.
+
+The default local socket timeout increases from 300 to 600 seconds;
+`--ollama-timeout 300|600|900` controls it. This is a transport setting,
+not an inference parameter, and not a guarantee of total wall-clock duration.
+Errors distinguish timeout, connection refused/interrupted, HTTP status,
+invalid JSON, I/O and excessive response size. Error checkpoint includes
+case ID and error code. If interrupted again, resume the latest report.
+The full suite is local-only; all operations remain simulated. Model policy,
+token limits, cases, seed, temperature, context and evaluators are unchanged.
+
+Validation: 40 offline automated tests pass, including checkpoint validation,
+partial continuation, rejection of changed verdicts, and distinct error codes.
+The participant's actual seven-row report passed consistency checks; a
+temporary MOCK continuation verified the exact remaining 23 case IDs and
+unchanged source rows. The participant then completed the real continuation on
+their local machine: all 30 cases have recorded responses, 29 combined PASS and
+1 INCONCLUSIVE per variant, with zero guard interventions. The whole checkpoint
+was validated against the evaluator and original seven preserved rows.
+The mock outcomes are not research results. See the experimental snapshot above
+for limitations.
