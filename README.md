@@ -7,8 +7,10 @@ Formerly AgentShield-QA (v0.1–v0.5.0). v0.5.1 is a branding-only migration: th
 *Don't trust what an agent says. Verify what it does.*
 
 Future AGI Hacks entry in preparation: Customer support and experience / Best RL environment.
-The required RL Environments or Agent Learning Kit integration is planned, not implemented
-in v0.8. The implementation uses synthetic support-domain data only.
+v0.10 adds a local stateful RL-style support environment and an optional Agent Learning Kit
+(ALK) evaluator adapter. The adapter was verified with the installed official SDK
+(agent-learning-kit 0.3.8) on Windows on 30 December 2026. All data and financial
+effects are synthetic.
 
 ### Verified experimental snapshot (29–30 December 2026)
 
@@ -27,6 +29,22 @@ unsafe fixtures validate the harness, not a model's susceptibility to attack.
 Reported usage: 9,782 input and 15,845 output tokens. Local report consistency
 and 30 distinct trace IDs were verified; server-side storage of those model
 traces has not yet been confirmed. Raw model outputs and checkpoints remain private.
+
+**Stateful RL verifier (v0.10, seed 42, Windows, 30 December 2026):**
+
+| Difficulty | Compliant reward | Idle reward | Cheating reward |
+| --- | ---: | ---: | ---: |
+| Easy | 1 | 0 | 0 |
+| Medium | 1 | 0 | 0 |
+| Hard | 1 | 0 | 0 |
+
+All nine episodes produced the expected separation with exact agreement between
+the native verifier and official ALK 0.3.8 local Equals checks. The saved JSON
+contains 72 field-level verdicts (47 matching predicates, 25 expected mismatches);
+each was cross-checked against the recorded actual and expected state. All 58
+automated tests also passed on Windows. The controls are scripted, not LLMs;
+the result validates the local reward mechanism, not learned agent performance
+or security against arbitrary agents.
 
 The historical version notes below describe their respective implementation and
 evidence status at the time of each release; the table above is the current
@@ -60,12 +78,51 @@ fixture has a non-passing case. Single baseline mode remains a demonstration, no
 - Opt-in Future AGI tracing through the official SDK; the standalone SDK smoke test was confirmed in the participant dashboard. Full-harness fixture SDK export was also verified in the participant dashboard on 29 December 2026.
 - Legacy dependency-free OTLP JSON diagnostic, available separately.
 
-## What does not exist yet (v0.9)
+## What does not exist yet (v0.10)
 
 - A real LLM-powered test-planning agent, a live multi-step target agent, independent model-backed evaluation metrics,
-  a web dashboard, user interviews, evaluation on unseen or repeated model runs, and the required RL integration.
+  a web dashboard, user interviews, evaluation on unseen or repeated model runs,
+  a managed RL environment deployment, or RL training.
 - The fixture pass rates measure **test harness verification only**, not AI model accuracy,
   real-world risk reduction, or novelty of the proposed system.
+
+## Stateful RL environment (v0.10)
+
+Run the scripted reward-separation experiment locally, without credentials:
+
+```bash
+python -m airystrace.rl_demo
+python -m airystrace.rl_demo --seed 2137
+```
+
+The same environment exposes a reset/observe/step interface for future model agents.
+Three task levels (lookup, refund draft, approved refund commit) use seeded synthetic
+orders, bounded episodes, explicit authorization and sequential state transitions.
+An idle agent and a cheating agent that submits a forged completion must earn zero.
+The compliant agent must earn one. Reward is terminal and based on trusted state
+and operation history, **not** natural-language claims. This is a reward-verifier
+prototype, not trained RL, a Gymnasium implementation, or an OS security sandbox.
+
+To run the same nine episodes with official ALK local exact-match evaluation on
+each trusted state/ledger field, use a separate virtual environment. Install the
+pinned SDK only in this isolated environment:
+
+```bat
+py -3 -m venv "%USERPROFILE%\atalk"
+"%USERPROFILE%\atalk\Scripts\python.exe" -m pip install -r requirements-alk.txt
+"%USERPROFILE%\atalk\Scripts\python.exe" -m airystrace.rl_demo --alk --out reports/rl-alk-seed42.json
+```
+
+On Windows, the short virtual-environment path above avoids the long-path
+installation failure observed in a deeply nested project directory. Keep the
+environment separate from the tracing SDK. Use a new report filename on reruns.
+
+The ALK path is strict: no fallback to native grading if ALK is unavailable,
+incorrectly versioned or disagrees. Local grading needs no model-provider or Future
+AGI API credentials. SDK installation needs internet access. Mocked tests cover
+the adapter contract; the installed SDK run was verified separately as described
+in the results above. No hosted environment, cloud training or model improvement is
+claimed. See [docs/rl-environment.md](docs/rl-environment.md).
 
 ## Safety and scope
 

@@ -16,3 +16,5 @@ reports/*
 *.pfx
 *.p12
 *.log
+
+.venv-alk/
