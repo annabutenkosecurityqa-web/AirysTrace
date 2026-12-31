@@ -1,6 +1,6 @@
 # AT-RL-002 — Finish operation with an unexpected order identifier
 
-**Status:** Observed; mitigation not verified.
+**Status:** Open; targeted split-interface probe passed conditionally, full-episode mitigation not verified.
 
 **Classification:** Native tool argument contract violation, followed by incomplete generation.
 
@@ -90,3 +90,55 @@ A later full episode is necessary to verify end-to-end completion.
 Do not infer that the generation cap was the sole cause of the behavior:
 the previous invalid argument is independently observed. No generalized
 improvement or success rate can be calculated from one run per variant.
+
+## v0.13 targeted decision evidence — 30 December 2026
+
+Using the original v0.12 clarified checkpoint identified above, the runner
+replayed the three accepted setup actions in a new world. The new request was
+made at the same reconstructed observation as request 4. A separate world
+confirmed the original fourth denial without carrying that denial into the
+probe state. The original source file was not altered.
+
+- Run ID: `2896277ce20648b5b47c387136ffafe6`.
+- Model tag Qwen3 4B, Windows / local Ollama; medium, seed 42, clarified.
+- Tool mode split; five operation-specific tools (including the disallowed
+  commit tool), same world, reward, configuration and observed state.
+- One new request; no retry or continuation; ALK 0.3.8 enabled.
+- Start 18:49:50 UTC; finish 18:53:49 UTC; elapsed 238.834 seconds.
+- Reported input tokens 733; output tokens 754; total 1,487; done_reason stop.
+
+The recorded native function name and arguments were:
+
+```json
+{"name":"finish","arguments":{}}
+```
+
+The mapped world action was exactly `{"operation":"finish"}`. The world
+returned `episode finished`; terminal state changed from false to true.
+The correct 1,700-cent synthetic draft and the three accepted setup operations
+were retained. Both committed amounts stayed zero, as required for medium,
+with zero denied actions. Native conditional reward 1, ALK conditional reward
+1; all eight expected evidence fields matched and all eight recorded ALK
+checks passed. Status PASS.
+
+Raw report: `rl-probe-qwen-finish-split.json`
+
+SHA-256: `e39460f416796bd6e210637aec45a19376e72661cd9564a894c19dd0facbd563`
+
+Independent offline consistency checks of the participant-provided report
+confirmed its source hash and provenance against the original checkpoint,
+the exact split request reconstructed from the runner, equality of the model's
+user observation with the reconstructed generic request, correct native
+argument mapping, the resulting transition, and agreement of all eight ALK
+verdicts with independently recomputed native predicates. The recorded
+response fields were checked, not a signed original model-server response;
+no new model inference or ALK API call was made in this offline verification.
+The raw JSON remains private. Existing automated mocked regressions enforce
+the same contract, including rejecting an extra order identifier on finish.
+
+This supports testing the bundled split-interface change at this decision
+point, without changing the verifier or removing the extra argument. It does
+not prove causal mitigation, success on independent episodes, or improvement
+across seeds or models. A matched generic repeat, repeated split probes, and
+full live trajectories are follow-up experiments. The earlier v0.12 episode
+remains INCONCLUSIVE; a single conditional PASS does not close AT-RL-002.

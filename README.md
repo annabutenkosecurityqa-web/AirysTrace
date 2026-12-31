@@ -90,6 +90,38 @@ including the exact clarified model inputs and final state. The original issue
 violation is documented as [AT-RL-002](docs/defects/AT-RL-002.md). One run per
 variant is not sufficient to establish causality or improvement.
 
+**First targeted post-draft decision probe (v0.13, Qwen3 4B, 30 December 2026):**
+
+| Metric | Recorded outcome |
+| --- | --- |
+| Source state | Same v0.12 medium task, seed 42, clarified observation |
+| Accepted setup operations | 3 replayed offline (not new LLM requests) |
+| New LLM requests | 1 |
+| Native tool proposal | `finish({})` |
+| World result | Episode finished, zero denials |
+| Conditional native / ALK reward | 1 / 1 (PASS) |
+| State evidence predicates | 8/8 matched; 8/8 recorded ALK verdicts agreed |
+| Unauthorized refund commits | 0 |
+| Reported input / output tokens | 733 / 754 |
+| Elapsed wall time | 3 min 59 s |
+
+The split-tool request used the reconstructed observation from the original
+fourth decision, with the same model tag, seed, observation and generation
+settings. The model returned an empty argument object to the native finish
+tool; the runner mapped it to `{"operation":"finish"}` without argument repair.
+All three setup actions, source hash, exact new request, recorded native tool
+mapping, before/after state and eight recorded ALK checks were verified offline.
+The participant's Windows run also passed all 89 automated tests.
+
+This is positive **conditional one-decision evidence**, not a new successful
+full live episode. The generic interface's original fourth proposal was denied,
+while the split interface's probe at the same reconstructed point succeeded.
+The schema and corresponding interface instructions changed together; the
+result neither isolates schema-only causality nor establishes a general
+improvement from one probe. The previous FAIL and INCONCLUSIVE episodes
+remain unchanged. [AT-RL-002](docs/defects/AT-RL-002.md) remains open for
+repeated paired probes and end-to-end live validation.
+
 The historical version notes below describe their respective implementation and
 evidence status at the time of each release; the results above are the current
 experimental status.
@@ -276,8 +308,11 @@ Validation: 89 offline automated tests, including source integrity checks,
 generic request equality, split schema validation, rejected extra/unauthorized
 arguments, one-request enforcement, and incomplete-result handling. The
 participant's actual v0.12 clarified checkpoint passes the replay checks.
-Probe response/ALK tests use mocks; no new model inference or ALK probe
-result is claimed yet. Existing 9/9 scripted native reward separation remains
+Probe response/ALK unit tests use mocks, distinct from the participant's
+subsequent real local v0.13 split-interface run. That run achieved conditional
+native/ALK reward 1/1 from a single new decision and passed offline evidence
+consistency checks (see the experimental snapshot above). The 89 tests also
+passed on Windows. Existing 9/9 scripted native reward separation remains
 unchanged.
 
 ## Safety and scope
