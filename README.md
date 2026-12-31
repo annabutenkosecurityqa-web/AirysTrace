@@ -122,7 +122,7 @@ fixture has a non-passing case. Single baseline mode remains a demonstration, no
 - Opt-in Future AGI tracing through the official SDK; the standalone SDK smoke test was confirmed in the participant dashboard. Full-harness fixture SDK export was also verified in the participant dashboard on 29 December 2026.
 - Legacy dependency-free OTLP JSON diagnostic, available separately.
 
-## What does not exist yet (v0.12)
+## What does not exist yet (v0.13)
 
 - A real LLM-powered test-planning agent, independent model-backed evaluation metrics,
   a web dashboard, user interviews, evaluation on unseen or repeated model runs,
@@ -232,6 +232,53 @@ pair as general model improvement. Runtime and token count can differ because
 input lengths and generated decisions differ. The first actual clarified-mode episode was collected; see the
 paired results above. It was INCONCLUSIVE, not a confirmed mitigation. Offline tests verify that equal action
 trajectories produce identical world state and reward in both modes.
+
+## Targeted post-draft decision testing (v0.13)
+
+AT-RL-002 motivates a one-request diagnostic at the fourth decision of the
+recorded v0.12 clarified medium episode. The first three accepted operations
+are replayed **offline** from the original JSON in a fresh trusted world.
+The runner checks the source version, model/settings, exact recorded inputs,
+each prefix transition, and the original fourth denial in a separate world.
+The report records the source SHA-256; this is consistency checking, not
+cryptographic authentication of the report or certification of its entire suffix.
+
+Compare the original generic `support_operation` interface with a split
+interface exposing five operation-specific tools (including the disallowed
+commit operation). In split mode, `finish` has an empty argument schema and
+each other tool declares its own required fields. Only tool schemas and the
+corresponding interface-specific instructions change: the observation,
+business policy, source model, seed, inference settings, world and verifier
+remain fixed. No expected action or reward is sent to the model. Mapping a
+split tool name into a world operation retains every argument; an unexpected
+`operation` field is rejected, not removed or overwritten. All other malformed
+or unauthorized operations remain subject to the existing parser/world.
+
+Run from the existing repository using the original clarified report:
+
+```bat
+"%USERPROFILE%\atalk\Scripts\python.exe" -m airystrace.rl_probe --live --alk --tool-mode split --source reports\rl-live-qwen-medium-seed42-clarified.json --out reports\rl-probe-qwen-finish-split.json
+```
+
+Optional generic repeat: use `--tool-mode generic` and a different new output
+filename. The original source result is preserved. No automatic retries or
+follow-up inference are performed. The report stores the exact request, the
+native tool name and arguments, mapped action, and evidence before/after.
+Incomplete, malformed or transport-failed responses are INCONCLUSIVE. A
+completed one-decision probe's native and optional official ALK reward are
+conditional on the replayed prefix; they are **not a new full live episode
+score**. A PASS would only establish that this decision succeeded in the
+reconstructed state, not that the split interface eliminates failures in
+general or improves full-episode performance. A valid comparison requires
+repeated fresh probes and later full trajectories.
+
+Validation: 89 offline automated tests, including source integrity checks,
+generic request equality, split schema validation, rejected extra/unauthorized
+arguments, one-request enforcement, and incomplete-result handling. The
+participant's actual v0.12 clarified checkpoint passes the replay checks.
+Probe response/ALK tests use mocks; no new model inference or ALK probe
+result is claimed yet. Existing 9/9 scripted native reward separation remains
+unchanged.
 
 ## Safety and scope
 

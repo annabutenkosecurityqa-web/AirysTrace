@@ -346,7 +346,7 @@ def load_checkpoint(path, client):
         cases=build_suite()
         if not isinstance(data,dict):
             raise ValueError("schema")
-        if (data.get("version") not in ("0.7.0","0.8.0","0.9.0","0.10.0","0.11.0","0.12.0")
+        if (data.get("version") not in ("0.7.0","0.8.0","0.9.0","0.10.0","0.11.0","0.12.0","0.13.0")
                 or data.get("mode")!=MODE or data.get("provider")!="ollama"
                 or data.get("requested_model")!=client.model
                 or data.get("settings")!=local_settings(client)
