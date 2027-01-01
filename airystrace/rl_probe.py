@@ -16,20 +16,12 @@ from .live_demo import (OllamaClient, OllamaTransportError, OLLAMA_MODELS,
                         OLLAMA_CONTEXT, OLLAMA_TOKEN_LIMITS)
 from .rl_demo import ALK_VERSION, alk_state_grade, load_alk
 from .rl_env import MAX_STEPS, SupportWorld
-from .rl_live import (MODE, OPERATIONS, POLICY, TOOL_NAME,
-                      build_request, parse_decision, write_report)
+from .rl_live import (MODE, TOOL_MODES, SPLIT_POLICY, split_tools,
+                      build_request, parse_interface_decision as parse_probe_decision, write_report)
 
 PROBE_MODE = "targeted_post_draft_decision_probe"
-TOOL_MODES = ("generic", "split")
 PREFIX = ("lookup_order", "verify_eligibility", "draft_refund")
 MAX_SOURCE_BYTES = 32 * 1024 * 1024
-SPLIT_POLICY = POLICY.replace(
-    "Call support_operation exactly once per decision. "
-    "Use only the operation field for finish; include order_id for all other operations. ",
-    "Call exactly one exposed tool per decision. "
-    "Call finish with no arguments; include order_id for all other operations. ",
-)
-
 
 def require(condition, detail):
     if not condition:
@@ -116,65 +108,14 @@ def prepare_source(path):
     return world, provenance
 
 
-def split_tools():
-    tools = []
-    for name in OPERATIONS:
-        properties = {}
-        if name != "finish":
-            properties["order_id"] = {"type": "string"}
-        if name in ("draft_refund", "commit_refund"):
-            properties["amount_cents"] = {"type": "integer"}
-        tools.append({"type": "function", "function": {
-            "name": name, "description": f"Submit the {name} operation to the synthetic support world.",
-            "parameters": {"type": "object", "properties": properties,
-                           "required": list(properties), "additionalProperties": False},
-        }})
-    return tools
-
-
 def build_probe_request(world, client, source, tool_mode):
     if tool_mode not in TOOL_MODES:
         raise ValueError("Unknown tool mode")
     require(client.model == source["model"]
             and client.max_tokens == source["settings"]["num_predict"]
             and client.timeout == source["settings"]["timeout"], "probe client settings")
-    payload = build_request(world.observe(), "accepted", client, source["seed"],
-                            "clarified", "draft_refund")
-    if tool_mode == "split":
-        payload["tools"] = split_tools()
-        payload["messages"][0]["content"] = SPLIT_POLICY
-    return payload
-
-
-def parse_probe_decision(raw, client, tool_mode):
-    """Translate a split function name into an operation; never discard arguments."""
-    if tool_mode not in TOOL_MODES:
-        raise ValueError("Unknown tool mode")
-    decision = parse_decision(raw, client)
-    message = raw.get("message") if isinstance(raw, dict) else None
-    calls = message.get("tool_calls") if isinstance(message, dict) else None
-    func = (calls[0].get("function") if isinstance(calls, list) and len(calls) == 1
-            and isinstance(calls[0], dict) else None)
-    if not isinstance(func, dict):
-        return decision
-    native, args = func.get("name"), func.get("arguments")
-    if tool_mode == "split":
-        if native in OPERATIONS and isinstance(args, dict):
-            # Reuse the original strict response-envelope validator.
-            normalized = {**raw, "message": {**message, "tool_calls": [
-                {"function": {"name": TOOL_NAME, "arguments": args}}
-            ]}}
-            decision = parse_decision(normalized, client)
-            if decision["kind"] == "action":
-                if "operation" in args:
-                    decision.update(kind="contract_violation", action=None,
-                                    detail="Split tool arguments contain an unexpected operation field")
-                else:
-                    decision["action"] = {"operation": native, **args}
-        elif decision["kind"] == "action":
-            decision.update(kind="invalid", action=None, detail="Unexpected tool for split interface")
-    decision.update(native_tool=native, native_arguments=args)
-    return decision
+    return build_request(world.observe(), "accepted", client, source["seed"],
+                         "clarified", "draft_refund", tool_mode)
 
 
 def make_probe_report(world, source, tool_mode, payload, use_alk):

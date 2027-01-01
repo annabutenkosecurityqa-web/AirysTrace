@@ -71,7 +71,7 @@ class OllamaTests(unittest.TestCase):
             self.assertEqual(report["provider"],"ollama")
             self.assertEqual(report["settings"]["output_limit"],1024)
             self.assertEqual(report["completed_requests"],4)
-            self.assertEqual(report["version"],"0.13.0")
+            self.assertEqual(report["version"],"0.14.0")
             self.assertTrue(report["run_id"])
 
     def test_limit_is_independent_of_openai(self):

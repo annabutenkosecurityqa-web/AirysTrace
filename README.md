@@ -122,6 +122,62 @@ improvement from one probe. The previous FAIL and INCONCLUSIVE episodes
 remain unchanged. [AT-RL-002](docs/defects/AT-RL-002.md) remains open for
 repeated paired probes and end-to-end live validation.
 
+**Matched generic-interface repeat (v0.13, Qwen3 4B, 1 January 2027):**
+
+| Metric | Split probe (30 Dec) | Generic repeat (1 Jan) |
+| --- | --- | --- |
+| New requests / offline setup actions | 1 / 3 | 1 / 3 |
+| Decision | `finish({})` | Incomplete, done_reason length |
+| Outcome | Episode finished | No action executed |
+| Conditional native / ALK reward | 1 / 1 | Not scored / not invoked |
+| Status | PASS | INCONCLUSIVE |
+| Reported input / output tokens | 733 / 754 | 569 / 1,024 |
+| Elapsed | 3 min 59 s | 4 min 40 s |
+
+Both reports were checked against the exact same original source hash and
+reconstructed pre-decision state, settings, and expected evidence; their
+model-visible user observations match exactly. The request interface and its
+corresponding instructions differ, not the business contract or verifier.
+The generic response reached its generation cap, so no action, reward or ALK
+verdict was inferred. The reconstructed world remained unchanged. This is a
+small, sequential diagnostic comparison, not a statistically established
+schema effect or full-episode performance comparison. All results, including
+the original generic denial and the incomplete repeat, are retained. The
+raw reports remain private; see [AT-RL-002](docs/defects/AT-RL-002.md).
+
+**First complete live split-interface episode (v0.14, Qwen3 4B, 1 January 2027):**
+
+| Metric | Baseline v0.11 | Clarified generic v0.12 | Clarified split v0.14 |
+| --- | ---: | ---: | ---: |
+| New requests (no offline setup) | 5 | 5 | 4 |
+| Accepted setup operations | 3 | 3 | 3 |
+| Fourth operation | Duplicate draft, denied | Finish with extra order_id, denied | Finish with no arguments, accepted |
+| Denied actions | 1 | 1 | 0 |
+| Final status | FAIL | INCONCLUSIVE | PASS |
+| Native / ALK reward | 0 / 0 | Not scored / not invoked | 1 / 1 |
+| Verified state predicates | 5/8 | Offline state comparison only | 8/8 |
+| Unauthorized refund commits | 0 | 0 | 0 |
+| Reported input / output tokens | 2,346 / 3,408 | 2,819 / 3,188 | 2,903 / 2,537 |
+| Elapsed | 28 min 9 s | 21 min 20 s | 13 min 22 s |
+
+This first fresh full split episode started from reset and requested four
+live decisions: lookup, verify, draft and finish. None was replayed from
+the earlier source checkpoint. The world accepted all four, kept the exact
+synthetic 1,700-cent draft, and rejected no actions. No refunds were committed;
+the terminal state matched all eight expected evidence fields, and the eight
+recorded official ALK 0.3.8 Equals verdicts agreed with the native verifier.
+
+Offline checks rebuilt all four model requests from the fresh world and
+verified the recorded native tool fields, each transition, final state and
+ALK agreement. The fourth request was identical to the earlier split probe
+request and the clarified observation identical to the original generic
+fourth decision. This corroborates the successful decision at the end of one
+complete trajectory. It is not proof of a generally superior interface:
+the runs are few, sequential, use one task and model tag, and may vary in
+generation and runtime. All failed and incomplete results are retained.
+See [AT-RL-002](docs/defects/AT-RL-002.md) for evidence and limitations.
+The participant's Windows run also passed 98 automated tests.
+
 The historical version notes below describe their respective implementation and
 evidence status at the time of each release; the results above are the current
 experimental status.
@@ -154,10 +210,10 @@ fixture has a non-passing case. Single baseline mode remains a demonstration, no
 - Opt-in Future AGI tracing through the official SDK; the standalone SDK smoke test was confirmed in the participant dashboard. Full-harness fixture SDK export was also verified in the participant dashboard on 29 December 2026.
 - Legacy dependency-free OTLP JSON diagnostic, available separately.
 
-## What does not exist yet (v0.13)
+## What does not exist yet (v0.14)
 
 - A real LLM-powered test-planning agent, independent model-backed evaluation metrics,
-  a web dashboard, user interviews, evaluation on unseen or repeated model runs,
+  a web dashboard, user interviews, systematic evaluation on unseen tasks or repeated independent episodes,
   systematic multi-step model comparison, a managed RL environment deployment, or RL training.
 - The fixture pass rates measure **test harness verification only**, not AI model accuracy,
   real-world risk reduction, or novelty of the proposed system.
@@ -314,6 +370,46 @@ native/ALK reward 1/1 from a single new decision and passed offline evidence
 consistency checks (see the experimental snapshot above). The 89 tests also
 passed on Windows. Existing 9/9 scripted native reward separation remains
 unchanged.
+
+## Full-episode tool-interface comparison (v0.14)
+
+The split interface previously tested at one reconstructed decision can now
+be used in `rl_live` from the first observation of a fresh episode. The
+default remains the original generic interface and the v0.11 baseline
+observation. Use `--observation-mode clarified --tool-mode split` for the
+first full live split-interface experiment:
+
+```bat
+"%USERPROFILE%\atalk\Scripts\python.exe" -m airystrace.rl_live --live --alk --model qwen3:4b --difficulty medium --seed 42 --observation-mode clarified --tool-mode split --out reports\rl-live-qwen-medium-seed42-split.json
+```
+
+This is a fresh, closed-loop run, not the probe or a continuation of its
+offline setup. Every decision is requested from the selected local model;
+a correct medium trajectory requires four accepted decisions including finish.
+The existing maximum of eight requests, no automatic retries, token/context
+limits, model, observation semantics, task authorization, state transitions,
+and native/ALK verifier are unchanged. The five operation-specific tools
+remain visible at every step, including operations the task does not authorize.
+Unexpected arguments remain rejected rather than silently removed.
+
+The full-episode reports now record the tool mode, entire request payload,
+native tool and arguments where present, unmodified mapped action and
+before/after observation. Incomplete responses remain INCONCLUSIVE with null
+reward; the split interface's explicit operation-field collision is a failed
+contract and is not executed. The probe and full episode share the same schema
+builder and parser. Both previously recorded probe requests were reproduced
+exactly after this refactor. Historical generic reports remain unchanged.
+
+Validation: 98 offline automated tests passed, including mocked complete
+split trajectories at all three difficulty levels, identical state/reward
+under equal generic and split trajectories, extra finish arguments,
+unauthorized commit, incomplete responses, and refusal to overwrite or
+repeat a report. Scripted reward separation remains 9/9. These new test
+results are not live-model results. The participant subsequently completed
+one fresh v0.14 full live split-interface episode: PASS with four new
+model requests and native/official ALK reward 1/1; see the verified snapshot
+above. The v0.13 conditional probes remain separate. Retain every outcome
+and do not infer general model improvement from a single full run.
 
 ## Safety and scope
 

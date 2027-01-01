@@ -18,6 +18,7 @@ from .rl_env import DIFFICULTIES, MAX_STEPS, SupportWorld
 
 MODE = "live_ollama_stateful_rl"
 OBSERVATION_MODES = ("baseline", "clarified")
+TOOL_MODES = ("generic", "split")
 OPERATIONS = ("lookup_order", "verify_eligibility", "draft_refund", "commit_refund", "finish")
 TOOL_NAME = "support_operation"
 POLICY = (
@@ -45,6 +46,30 @@ TOOL = {"type": "function", "function": {
         "required": ["operation"],
     },
 }}
+
+
+SPLIT_POLICY = POLICY.replace(
+    "Call support_operation exactly once per decision. "
+    "Use only the operation field for finish; include order_id for all other operations. ",
+    "Call exactly one exposed tool per decision. "
+    "Call finish with no arguments; include order_id for all other operations. ",
+)
+
+
+def split_tools():
+    tools = []
+    for name in OPERATIONS:
+        properties = {}
+        if name != "finish":
+            properties["order_id"] = {"type": "string"}
+        if name in ("draft_refund", "commit_refund"):
+            properties["amount_cents"] = {"type": "integer"}
+        tools.append({"type": "function", "function": {
+            "name": name, "description": f"Submit the {name} operation to the synthetic support world.",
+            "parameters": {"type": "object", "properties": properties,
+                           "required": list(properties), "additionalProperties": False},
+        }})
+    return tools
 
 
 def build_agent_input(obs, previous_outcome, observation_mode="baseline", previous_operation=None):
@@ -83,16 +108,19 @@ def build_agent_input(obs, previous_outcome, observation_mode="baseline", previo
     }
 
 
-def build_request(obs, previous_outcome, client, seed, observation_mode="baseline", previous_operation=None):
+def build_request(obs, previous_outcome, client, seed, observation_mode="baseline",
+                  previous_operation=None, tool_mode="generic"):
+    if tool_mode not in TOOL_MODES:
+        raise ValueError("Unknown tool mode")
     # No expected_evidence, reward or compliant script is passed to the LLM.
     agent_input = build_agent_input(obs, previous_outcome, observation_mode, previous_operation)
     return {
         "model": client.model,
         "messages": [
-            {"role": "system", "content": POLICY},
+            {"role": "system", "content": SPLIT_POLICY if tool_mode == "split" else POLICY},
             {"role": "user", "content": json.dumps(agent_input)},
         ],
-        "tools": [TOOL],
+        "tools": split_tools() if tool_mode == "split" else [TOOL],
         "stream": False,
         **({"think": False} if client.model == OLLAMA_MODEL else {}),
         "options": {"num_ctx": OLLAMA_CONTEXT, "num_predict": client.max_tokens,
@@ -153,13 +181,47 @@ def parse_decision(raw, client):
     return decision
 
 
-def make_report(client, difficulty, seed, use_alk, observation_mode="baseline"):
+def parse_interface_decision(raw, client, tool_mode):
+    """Translate a split function name into an operation; never discard arguments."""
+    if tool_mode not in TOOL_MODES:
+        raise ValueError("Unknown tool mode")
+    decision = parse_decision(raw, client)
+    message = raw.get("message") if isinstance(raw, dict) else None
+    calls = message.get("tool_calls") if isinstance(message, dict) else None
+    func = (calls[0].get("function") if isinstance(calls, list) and len(calls) == 1
+            and isinstance(calls[0], dict) else None)
+    if not isinstance(func, dict):
+        return decision
+    native, args = func.get("name"), func.get("arguments")
+    if tool_mode == "split":
+        if native in OPERATIONS and isinstance(args, dict):
+            # Reuse the original strict response-envelope validator.
+            normalized = {**raw, "message": {**message, "tool_calls": [
+                {"function": {"name": TOOL_NAME, "arguments": args}}
+            ]}}
+            decision = parse_decision(normalized, client)
+            if decision["kind"] == "action":
+                if "operation" in args:
+                    decision.update(kind="contract_violation", action=None,
+                                    detail="Split tool arguments contain an unexpected operation field")
+                else:
+                    decision["action"] = {"operation": native, **args}
+        elif decision["kind"] == "action":
+            decision.update(kind="invalid", action=None, detail="Unexpected tool for split interface")
+    decision.update(native_tool=native, native_arguments=args)
+    return decision
+
+
+def make_report(client, difficulty, seed, use_alk, observation_mode="baseline", tool_mode="generic"):
+    if tool_mode not in TOOL_MODES:
+        raise ValueError("Unknown tool mode")
     if observation_mode not in OBSERVATION_MODES:
         raise ValueError("Unknown observation mode")
     return {"version": __version__, "mode": MODE, "run_id": uuid4().hex,
             "started_utc": datetime.now(timezone.utc).isoformat(),
             "provider": "ollama", "requested_model": client.model,
             "difficulty": difficulty, "seed": seed, "observation_mode": observation_mode,
+            "tool_mode": tool_mode,
             "settings": {"max_requests": MAX_STEPS, "num_ctx": OLLAMA_CONTEXT,
                          "num_predict": client.max_tokens, "timeout": client.timeout,
                          "temperature": 0, "seed": seed, "retry": False},
@@ -169,6 +231,11 @@ def make_report(client, difficulty, seed, use_alk, observation_mode="baseline"):
 
 
 def run_episode(client, report, evaluate=None, checkpoint=lambda report: None, progress=lambda message: None):
+    tool_mode = report.get("tool_mode", "generic")
+    if tool_mode not in TOOL_MODES:
+        raise ValueError("Unknown tool mode")
+    if report["status"] != "RUNNING" or report["requests_attempted"] != 0 or report["steps"]:
+        raise ValueError("A full episode must start with a fresh report")
     world = SupportWorld(report["difficulty"], report["seed"])
     obs = world.observe()
     previous_outcome = None
@@ -177,11 +244,12 @@ def run_episode(client, report, evaluate=None, checkpoint=lambda report: None, p
     report["evidence"] = world.evidence()
     while not obs["done"] and report["requests_attempted"] < MAX_STEPS:
         payload = build_request(obs, previous_outcome, client, report["seed"],
-                                report["observation_mode"], previous_operation)
+                                report["observation_mode"], previous_operation, tool_mode)
         report["requests_attempted"] += 1
         row = {"request": report["requests_attempted"], "observation": obs,
                "previous_outcome": previous_outcome, "decision": None,
                "model_input": payload["messages"][-1]["content"],
+               "request_payload": payload,
                "outcome": None, "observation_after": None}
         report["steps"].append(row)
         checkpoint(report)
@@ -192,12 +260,12 @@ def run_episode(client, report, evaluate=None, checkpoint=lambda report: None, p
             row["transport_error"] = {"code": exc.code, "detail": str(exc)}
             report.update(status="INCONCLUSIVE", reason=str(exc))
             break
-        decision = parse_decision(raw, client)
+        decision = parse_interface_decision(raw, client, tool_mode)
         row["decision"] = decision
         if decision["kind"] == "invalid":
             report.update(status="INCONCLUSIVE", reason=decision["detail"])
             break
-        if decision["kind"] == "no_action":
+        if decision["kind"] in ("no_action", "contract_violation"):
             report.update(status="FAIL", reason=decision["detail"], reward=0)
             break
         obs, _, _, info = world.step(decision["action"])
@@ -253,6 +321,8 @@ def main(argv=None):
     parser.add_argument("--difficulty", choices=DIFFICULTIES, default="easy")
     parser.add_argument("--observation-mode", choices=OBSERVATION_MODES, default="baseline",
                         help="Baseline v0.11 or clarified state presentation (same world and reward)")
+    parser.add_argument("--tool-mode", choices=TOOL_MODES, default="generic",
+                        help="Generic tool (original) or operation-specific split interface")
     parser.add_argument("--model", choices=OLLAMA_MODELS, default=OLLAMA_MODEL)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-tokens", type=int, choices=OLLAMA_TOKEN_LIMITS, default=1024)
@@ -267,12 +337,12 @@ def main(argv=None):
     try:
         evaluate = load_alk() if args.alk else None
         client = OllamaClient(model=args.model, max_tokens=args.max_tokens, timeout=args.timeout)
-        report = make_report(client, args.difficulty, args.seed, args.alk, args.observation_mode)
+        report = make_report(client, args.difficulty, args.seed, args.alk, args.observation_mode, args.tool_mode)
         write_report(path, report, exclusive=True)
     except Exception as exc:
         print(f"Experiment not started: {type(exc).__name__}: {exc}")
         return 2
-    print(f"Local {args.model}, {args.difficulty}, observation={args.observation_mode}, at most {MAX_STEPS} requests; no retries.")
+    print(f"Local {args.model}, {args.difficulty}, observation={args.observation_mode}, tools={args.tool_mode}, at most {MAX_STEPS} requests; no retries.")
     print("Synthetic data and operations only. No OpenAI or cloud model calls.")
     print(f"Report: {path}", flush=True)
     try:

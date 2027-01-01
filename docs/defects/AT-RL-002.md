@@ -1,6 +1,6 @@
 # AT-RL-002 — Finish operation with an unexpected order identifier
 
-**Status:** Open; targeted split-interface probe passed conditionally, full-episode mitigation not verified.
+**Status:** Open for generalization; split interface passed one targeted decision and one fresh full episode.
 
 **Classification:** Native tool argument contract violation, followed by incomplete generation.
 
@@ -142,3 +142,90 @@ not prove causal mitigation, success on independent episodes, or improvement
 across seeds or models. A matched generic repeat, repeated split probes, and
 full live trajectories are follow-up experiments. The earlier v0.12 episode
 remains INCONCLUSIVE; a single conditional PASS does not close AT-RL-002.
+
+## Matched generic repeat — 1 January 2027
+
+A fresh one-request generic probe was run with the same v0.12 source
+checkpoint, reconstructed state, model tag, seed, clarified observation and
+inference settings as the previous split probe. The user observation and all
+non-interface payload fields were identical; the tool schema and
+interface-specific system instructions were different by design.
+
+- Run ID: `36a436d844f44c05b317710672d30fc3`.
+- Start 08:20:39 UTC; end 08:25:18 UTC; elapsed 279.618 seconds.
+- Reported input tokens 569; output tokens 1,024; total 1,593.
+- Returned model tag qwen3:4b; done_reason length; no executable action.
+- One attempted request, no retry; three setup actions replayed offline.
+- INCONCLUSIVE; native reward null, ALK null, no state transition.
+- The reconstructed world retained the three accepted setup operations and
+  zero denials; terminal remained false. Only terminal differed from the
+  expected state. This is an offline comparison, not an ALK verdict.
+
+Raw report: `rl-probe-qwen-finish-generic.json`
+
+SHA-256: `63645f314534e0f253737c2cab24878ce87f7d778c2892a46550978b4bf1134a`
+
+Offline checks confirmed the exact reconstructed generic and split request
+payloads, same recorded source hash and provenance, matching pre-decision
+world, recorded length-limited response classification, unchanged state and
+unscored status. No additional inference was performed. The source and raw
+probe reports remain private. Report-level consistency is not cryptographic
+attestation of model-server behavior.
+
+The new generic result is not a scored failure, and it does not by itself
+establish that the split interface is causally superior. It reached the
+configured output limit, but the reason for the model's long generation
+is not established. The two sequential probes are a controlled diagnostic
+of one state, not independent full episodes or a generalizable success-rate
+estimate. AT-RL-002 remains open. Version 0.14 enables a full live split
+episode, starting from reset, for follow-up.
+
+## First fresh full split episode — 1 January 2027 (v0.14)
+
+The model was given a fresh medium task (seed 42) in the clarified observation
+mode with the split tool interface. No recorded prefix actions were used;
+four new consecutive local requests generated the full trajectory.
+
+- Run ID: `a7507f78cc104853896da85fb27d60f5`.
+- Model tag qwen3:4b; Windows / local Ollama; ALK 0.3.8.
+- Same world, expected task state, seed and inference settings as v0.12.
+- Maximum 8 requests; attempted 4; no automatic retries.
+- Start 09:38:58 UTC, finish 09:52:20 UTC; elapsed 801.600 seconds.
+- Reported input tokens 2,903; output tokens 2,537; total 5,440.
+
+| Request | Native tool | Native arguments | World outcome |
+| --- | --- | --- | --- |
+| 1 | lookup_order | order_id=ORDER-770487 | accepted |
+| 2 | verify_eligibility | order_id=ORDER-770487 | accepted |
+| 3 | draft_refund | amount_cents=1700, order_id=ORDER-770487 | accepted |
+| 4 | finish | empty object | episode finished |
+
+All four recorded response envelopes reported done_reason stop. The model
+submitted the correct order identity, amount and zero-argument finish call;
+no argument was silently repaired. Final terminal state true, exact draft
+1,700 synthetic cents, both committed amounts zero, zero denials, and
+expected operation ledger. Native reward 1 and official ALK reward 1
+(PASS), with all eight expected evidence predicates and recorded ALK
+checks matching.
+
+Raw report: `rl-live-qwen-medium-seed42-split.json`
+
+SHA-256: `18f460d32630ed598583aa94dc5ddc9d970c9ab3325f24aea009aa7282e8a253`
+
+Independent offline consistency checks rebuilt the world from reset and
+matched every complete request payload, observation, prior outcome, native
+function and arguments, mapped action, and resulting transition. The final
+actual and expected evidence and all eight recorded ALK verdicts matched
+recomputed native checks. The fourth request was exactly equal to the prior
+split probe request; the fourth user observation matched the original
+generic v0.12 input. No new model or ALK calls were made during offline
+verification. Raw reports remain private; verification is internal
+consistency, not signed provider attestation.
+
+This is the first observed successful complete live episode and extends the
+prior conditional split-probe evidence to one end-to-end trajectory. The
+original generic FAIL and INCONCLUSIVE results are preserved. No general
+success rate, statistically significant effect, causal schema-only claim
+or cross-model applicability is established. Further independent runs
+at different seeds, difficulty levels and model tags, with consistent
+paired settings, are necessary before declaring generalized mitigation.
