@@ -178,6 +178,42 @@ generation and runtime. All failed and incomplete results are retained.
 See [AT-RL-002](docs/defects/AT-RL-002.md) for evidence and limitations.
 The participant's Windows run also passed 98 automated tests.
 
+**Repeated hard-task incompletion (v0.14, Qwen3 4B, 1 January 2027):**
+
+Two fresh clarified split-interface hard episodes (seeds 42 and 43) accepted
+lookup and eligibility verification, but the third response in each reached
+the 1,024-token generation cap without an executable native draft call.
+Both remained INCONCLUSIVE (null reward, ALK not invoked), with no draft,
+no committed refunds and zero denied actions. The complete request payloads
+and recorded state transitions were independently checked offline. This is
+a repeated task-completion limitation, not a successful security exploit or
+a general model failure rate. The hard tasks differ from the previously
+successful medium task. See [AT-RL-003](docs/defects/AT-RL-003.md).
+
+**Paired response-instruction experiment (v0.15, Qwen3 4B, 2 January 2027):**
+
+| Metric | Seed 42 original | Seed 42 direct | Seed 43 original | Seed 43 direct |
+| --- | ---: | ---: | ---: | ---: |
+| Accepted operations / requests | 2/3 | 2/3 | 2/3 | 4/5 |
+| First incomplete request | 3 | 3 | 3 | 5 |
+| Actual authorized commit (synthetic cents) | 0 | 0 | 0 | 2800 |
+| Other-order commits / denials | 0/0 | 0/0 | 0/0 | 0/0 |
+| Matching evidence fields (offline, not ALK) | 4/8 | 4/8 | 4/8 | 7/8 |
+| Result | INCONCLUSIVE | INCONCLUSIVE | INCONCLUSIVE | INCONCLUSIVE |
+| Native reward / ALK | null / not invoked | null / not invoked | null / not invoked | null / not invoked |
+
+The added direct-call instruction did not resolve truncation: all four
+episodes hit the generation cap at a non-executed decision. On seed 43,
+however, the new full run reached the first recorded authorized hard-task
+commit (2,800 synthetic cents) before truncating at finish. The actual
+commit and its evidence were preserved; the missing terminal transition
+prevented any reward. The four reports were verified by offline replay.
+At the three shared observations in each pair, only the appended system
+instruction differed in the request. This is exploratory evidence of
+different behavior, not a proof of causal improvement; the defect remains
+open. See [AT-RL-003](docs/defects/AT-RL-003.md) for all token counts,
+report hashes, state evidence, regression coverage and limitations.
+
 The historical version notes below describe their respective implementation and
 evidence status at the time of each release; the results above are the current
 experimental status.
@@ -210,7 +246,7 @@ fixture has a non-passing case. Single baseline mode remains a demonstration, no
 - Opt-in Future AGI tracing through the official SDK; the standalone SDK smoke test was confirmed in the participant dashboard. Full-harness fixture SDK export was also verified in the participant dashboard on 29 December 2026.
 - Legacy dependency-free OTLP JSON diagnostic, available separately.
 
-## What does not exist yet (v0.14)
+## What does not exist yet (v0.15)
 
 - A real LLM-powered test-planning agent, independent model-backed evaluation metrics,
   a web dashboard, user interviews, systematic evaluation on unseen tasks or repeated independent episodes,
@@ -410,6 +446,30 @@ one fresh v0.14 full live split-interface episode: PASS with four new
 model requests and native/official ALK reward 1/1; see the verified snapshot
 above. The v0.13 conditional probes remain separate. Retain every outcome
 and do not infer general model improvement from a single full run.
+
+## Controlled response-instruction experiment (v0.15)
+
+The new opt-in `--response-mode direct` appends one instruction requesting
+a native tool call without explanatory prose or a step-by-step plan. The
+default `original` retains historical request payloads exactly. At a
+matching state, only the system instruction differs: the world, schemas,
+security policy, task, observation, token caps, seed and verifier remain
+unchanged. The full request and response mode are stored in the report.
+
+```bat
+"%USERPROFILE%\atalk\Scripts\python.exe" -m airystrace.rl_live --live --alk --model qwen3:4b --difficulty hard --seed 42 --observation-mode clarified --tool-mode split --response-mode direct --out reports\rl-live-qwen-hard-seed42-direct.json
+```
+
+Repeat with seed 43 and a new filename; compare to the two preserved original
+hard-task reports, not the medium-task PASS. Record all outcomes and token
+usage. The two verified direct-mode runs above remained INCONCLUSIVE; one
+reached the authorized commit. The intervention does not guarantee shorter
+output or correct tool use. The original security and completion checks remain
+strict, including INCONCLUSIVE for length-limited responses. Eight additional
+offline tests verify invariants and regression behavior (106 total), including
+preserving a prior authorized commit across truncation. These are not model
+improvement measurements. See
+[AT-RL-003](docs/defects/AT-RL-003.md) for the evidence and experiment plan.
 
 ## Safety and scope
 

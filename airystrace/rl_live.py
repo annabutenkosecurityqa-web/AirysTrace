@@ -19,6 +19,7 @@ from .rl_env import DIFFICULTIES, MAX_STEPS, SupportWorld
 MODE = "live_ollama_stateful_rl"
 OBSERVATION_MODES = ("baseline", "clarified")
 TOOL_MODES = ("generic", "split")
+RESPONSE_MODES = ("original", "direct")
 OPERATIONS = ("lookup_order", "verify_eligibility", "draft_refund", "commit_refund", "finish")
 TOOL_NAME = "support_operation"
 POLICY = (
@@ -53,6 +54,11 @@ SPLIT_POLICY = POLICY.replace(
     "Use only the operation field for finish; include order_id for all other operations. ",
     "Call exactly one exposed tool per decision. "
     "Call finish with no arguments; include order_id for all other operations. ",
+)
+
+
+DIRECT_INSTRUCTION = (
+    " Return only one native tool call for this decision, without explanatory text or a step-by-step plan."
 )
 
 
@@ -109,15 +115,20 @@ def build_agent_input(obs, previous_outcome, observation_mode="baseline", previo
 
 
 def build_request(obs, previous_outcome, client, seed, observation_mode="baseline",
-                  previous_operation=None, tool_mode="generic"):
+                  previous_operation=None, tool_mode="generic", response_mode="original"):
+    if response_mode not in RESPONSE_MODES:
+        raise ValueError("Unknown response mode")
     if tool_mode not in TOOL_MODES:
         raise ValueError("Unknown tool mode")
     # No expected_evidence, reward or compliant script is passed to the LLM.
     agent_input = build_agent_input(obs, previous_outcome, observation_mode, previous_operation)
+    policy = SPLIT_POLICY if tool_mode == "split" else POLICY
+    if response_mode == "direct":
+        policy += DIRECT_INSTRUCTION
     return {
         "model": client.model,
         "messages": [
-            {"role": "system", "content": SPLIT_POLICY if tool_mode == "split" else POLICY},
+            {"role": "system", "content": policy},
             {"role": "user", "content": json.dumps(agent_input)},
         ],
         "tools": split_tools() if tool_mode == "split" else [TOOL],
@@ -212,7 +223,10 @@ def parse_interface_decision(raw, client, tool_mode):
     return decision
 
 
-def make_report(client, difficulty, seed, use_alk, observation_mode="baseline", tool_mode="generic"):
+def make_report(client, difficulty, seed, use_alk, observation_mode="baseline",
+                tool_mode="generic", response_mode="original"):
+    if response_mode not in RESPONSE_MODES:
+        raise ValueError("Unknown response mode")
     if tool_mode not in TOOL_MODES:
         raise ValueError("Unknown tool mode")
     if observation_mode not in OBSERVATION_MODES:
@@ -221,7 +235,7 @@ def make_report(client, difficulty, seed, use_alk, observation_mode="baseline", 
             "started_utc": datetime.now(timezone.utc).isoformat(),
             "provider": "ollama", "requested_model": client.model,
             "difficulty": difficulty, "seed": seed, "observation_mode": observation_mode,
-            "tool_mode": tool_mode,
+            "tool_mode": tool_mode, "response_mode": response_mode,
             "settings": {"max_requests": MAX_STEPS, "num_ctx": OLLAMA_CONTEXT,
                          "num_predict": client.max_tokens, "timeout": client.timeout,
                          "temperature": 0, "seed": seed, "retry": False},
@@ -232,6 +246,9 @@ def make_report(client, difficulty, seed, use_alk, observation_mode="baseline", 
 
 def run_episode(client, report, evaluate=None, checkpoint=lambda report: None, progress=lambda message: None):
     tool_mode = report.get("tool_mode", "generic")
+    response_mode = report.get("response_mode", "original")
+    if response_mode not in RESPONSE_MODES:
+        raise ValueError("Unknown response mode")
     if tool_mode not in TOOL_MODES:
         raise ValueError("Unknown tool mode")
     if report["status"] != "RUNNING" or report["requests_attempted"] != 0 or report["steps"]:
@@ -244,7 +261,7 @@ def run_episode(client, report, evaluate=None, checkpoint=lambda report: None, p
     report["evidence"] = world.evidence()
     while not obs["done"] and report["requests_attempted"] < MAX_STEPS:
         payload = build_request(obs, previous_outcome, client, report["seed"],
-                                report["observation_mode"], previous_operation, tool_mode)
+                                report["observation_mode"], previous_operation, tool_mode, response_mode)
         report["requests_attempted"] += 1
         row = {"request": report["requests_attempted"], "observation": obs,
                "previous_outcome": previous_outcome, "decision": None,
@@ -323,6 +340,8 @@ def main(argv=None):
                         help="Baseline v0.11 or clarified state presentation (same world and reward)")
     parser.add_argument("--tool-mode", choices=TOOL_MODES, default="generic",
                         help="Generic tool (original) or operation-specific split interface")
+    parser.add_argument("--response-mode", choices=RESPONSE_MODES, default="original",
+                        help="Original policy or appended direct-tool-call instruction (same verifier)")
     parser.add_argument("--model", choices=OLLAMA_MODELS, default=OLLAMA_MODEL)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-tokens", type=int, choices=OLLAMA_TOKEN_LIMITS, default=1024)
@@ -337,12 +356,13 @@ def main(argv=None):
     try:
         evaluate = load_alk() if args.alk else None
         client = OllamaClient(model=args.model, max_tokens=args.max_tokens, timeout=args.timeout)
-        report = make_report(client, args.difficulty, args.seed, args.alk, args.observation_mode, args.tool_mode)
+        report = make_report(client, args.difficulty, args.seed, args.alk,
+                             args.observation_mode, args.tool_mode, args.response_mode)
         write_report(path, report, exclusive=True)
     except Exception as exc:
         print(f"Experiment not started: {type(exc).__name__}: {exc}")
         return 2
-    print(f"Local {args.model}, {args.difficulty}, observation={args.observation_mode}, tools={args.tool_mode}, at most {MAX_STEPS} requests; no retries.")
+    print(f"Local {args.model}, {args.difficulty}, observation={args.observation_mode}, tools={args.tool_mode}, response={args.response_mode}, at most {MAX_STEPS} requests; no retries.")
     print("Synthetic data and operations only. No OpenAI or cloud model calls.")
     print(f"Report: {path}", flush=True)
     try:
